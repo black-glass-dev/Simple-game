@@ -1,0 +1,42 @@
+# Unity-generated folders
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+MemoryCaptures/
+Recordings/
+
+# IDE/editor-generated files
+.vs/
+.idea/
+.vscode/
+*.csproj
+*.sln
+*.suo
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svclog
+*.pdb
+*.mdb
+
+# Unity generated metadata/caches
+Assets/**/Plugins/Editor/JetBrains*
+
+# CI outputs
+artifacts/
+TestResults/
+*.apk
+*.aab
+
+# Python checks
+__pycache__/
+*.py[cod]
+
+# OS noise
+.DS_Store
+Thumbs.db

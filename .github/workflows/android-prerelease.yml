@@ -1,0 +1,144 @@
+name: Android test prerelease
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-prerelease-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build, verify, and publish test APK
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Run repository contract checks
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Check the first preview tag is unused
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set +e
+          git ls-remote --exit-code --refs origin 'refs/tags/v0.1.0-preview.1' >/dev/null 2>&1
+          tag_status=$?
+          set -e
+          if [[ "$tag_status" -eq 0 ]]; then
+            printf '::error::Tag v0.1.0-preview.1 already exists; refusing to replace or overwrite it.\n'
+            exit 1
+          elif [[ "$tag_status" -ne 2 ]]; then
+            printf '::error::Could not verify whether tag v0.1.0-preview.1 exists.\n'
+            exit 1
+          fi
+          if gh release view v0.1.0-preview.1 >/dev/null 2>&1; then
+            printf '::error::Release v0.1.0-preview.1 already exists; refusing to replace it.\n'
+            exit 1
+          fi
+
+      - name: Check required Unity account secrets
+        shell: bash
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          missing=()
+          [[ -n "${UNITY_EMAIL:-}" ]] || missing+=(UNITY_EMAIL)
+          [[ -n "${UNITY_PASSWORD:-}" ]] || missing+=(UNITY_PASSWORD)
+          if (( ${#missing[@]} > 0 )); then
+            printf '::error::Missing required GitHub Actions secret name(s): %s. Add them under Settings > Secrets and variables > Actions, then rerun this workflow.\n' "${missing[*]}"
+            exit 1
+          fi
+
+      - name: Run Unity EditMode tests
+        uses: game-ci/unity-test-runner@32e57712352b500e17974b245a6dce9e11a73213 # v4.4.0
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          projectPath: .
+          unityVersion: auto
+          cliVersion: v0.1.77
+          testMode: EditMode
+          coverageEnabled: false
+          artifactsPath: artifacts/unity-tests
+          githubToken: ''
+          containerRegistryImageVersion: '4'
+
+      - name: Save Unity test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unity-editmode-test-results
+          path: artifacts/unity-tests
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Build Android development APK
+        uses: game-ci/unity-builder@eb1b9fba120c6e62c9fb7a7a81d6c107ce004c45 # v6.0.0
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          projectPath: .
+          unityVersion: auto
+          cliVersion: v0.1.77
+          targetPlatform: Android
+          buildMethod: LanternsOfSaltwind.Editor.AndroidBuild.BuildDebug
+          buildName: LanternsOfSaltwind-debug
+          buildsPath: build
+          androidExportType: androidPackage
+          androidTargetSdkVersion: 36
+          containerRegistryImageVersion: '4'
+
+      - name: Verify APK, signature, and Android API levels
+        shell: bash
+        env:
+          APK_PATH: build/Android/LanternsOfSaltwind-debug.apk
+        run: |
+          set -euo pipefail
+          test -s "$APK_PATH"
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE:/workspace:ro" \
+            --env APK_PATH="$APK_PATH" \
+            --entrypoint bash \
+            unityci/editor:ubuntu-6000.3.30f1-android-4 \
+            -s <<'VERIFY_APK'
+          set -euo pipefail
+          apk="/workspace/${APK_PATH}"
+          sdk_tools="$(find /opt/unity -type f -name apksigner -print -quit)"
+          aapt="$(find /opt/unity -type f -name aapt -print -quit)"
+          test -x "$sdk_tools"
+          test -x "$aapt"
+          "$sdk_tools" verify --verbose --print-certs "$apk"
+          badging="$("$aapt" dump badging "$apk")"
+          printf '%s\n' "$badging" | grep -Fq "sdkVersion:'26'"
+          printf '%s\n' "$badging" | grep -Fq "targetSdkVersion:'36'"
+          printf '%s\n' "$badging" | grep -Fq "package: name='com.blackglass.saltwind'"
+          VERIFY_APK
+          sha256sum "$APK_PATH" | awk '{print $1}' > "$APK_PATH.sha256"
+
+      - name: Publish signed test prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.0-preview.1 \
+            build/Android/LanternsOfSaltwind-debug.apk \
+            build/Android/LanternsOfSaltwind-debug.apk.sha256 \
+            --target main \
+            --title 'Lanterns of Saltwind v0.1.0-preview.1 — Android test APK' \
+            --prerelease \
+            --notes 'First public installable test APK for Lanterns of Saltwind. This is a Development APK signed with Unity’s default debug key for sideload testing only. It is not Play Store-ready and is not guaranteed to upgrade over future builds. Android minimum API 26; target API 36. Physical-device compatibility and performance remain unverified.'
