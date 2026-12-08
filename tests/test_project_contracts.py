@@ -112,6 +112,7 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("UNITY_PASSWORD", workflow)
         self.assertIn("run: bash scripts/run-unity-android-build.sh", workflow)
         self.assertIn("run-unity-editmode-tests.sh", workflow)
+        self.assertIn("sudo -n chown -R", workflow)
         test_runner = (ROOT / "scripts/run-unity-editmode-tests.sh").read_text()
         self.assertNotIn("noCoverageEnabled", test_runner)
         self.assertIn("--dockerEnv=UNITY_LICENSING_CLIENT_PATH=/github/workspace/scripts/unity-licensing-client-wrapper.sh", test_runner)
@@ -127,6 +128,8 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("--targetPlatform=Android", runner)
         self.assertIn("--androidTargetSdkVersion=36", runner)
         self.assertIn("--androidExportType=androidPackage", runner)
+        self.assertIn("--collectUnityLogs", runner)
+        self.assertIn("--streamUnityLogs", runner)
         self.assertIn("tee -a \"$raw_log\"", runner)
         self.assertIn("redact-unity-artifacts.py", runner)
         self.assertIn("containerRegistryImageVersion=4", runner)
@@ -146,8 +149,8 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("MAX_DIAGNOSTIC_BYTES", annotation)
         self.assertIn("HEAD_LOG_LINES", annotation)
         self.assertIn("TAIL_LOG_LINES", annotation)
-        self.assertIn("lines[:HEAD_LOG_LINES]", annotation)
-        self.assertIn("lines[-TAIL_LOG_LINES:]", annotation)
+        self.assertIn("failure_indexes", annotation)
+        self.assertIn("selected.update", annotation)
 
     def test_unity_licensing_wrapper_protects_leading_at_credential_arguments(self):
         wrapper = ROOT / "scripts/unity-licensing-client-wrapper.sh"
@@ -180,12 +183,15 @@ class ProjectContractTests(unittest.TestCase):
             b"(--username private-user --password private-password): Response file not found 'private-fragment', "
             b"Required argument missing for option: '--password'.\n"
             b"--username private-user --password private-password\n"
+            b"[Licensing::Module] Successfully updated the access token private-token-value\n"
+            b"Machine Id: private-machine-id\n"
         )
         clean = module.scrub(raw, [b"private-user", b"private-password"])
-        self.assertNotIn(b"private-user", clean)
-        self.assertNotIn(b"private-password", clean)
-        self.assertNotIn(b"private-fragment", clean)
+        for sensitive in (b"private-user", b"private-password", b"private-fragment", b"private-token-value", b"private-machine-id"):
+            self.assertNotIn(sensitive, clean)
         self.assertIn(b"credential details redacted", clean)
+        self.assertIn(b"access-token event redacted", clean)
+        self.assertIn(b"[REDACTED Unity diagnostic identifier]", clean)
         self.assertIn(b"--username [REDACTED] --password [REDACTED]", clean)
 
     def test_unity_diagnostic_excerpt_keeps_activation_errors_not_docker_pull_chatter(self):
@@ -193,18 +199,16 @@ class ProjectContractTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("unity_diagnostics", script)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        excerpt = module.log_excerpt([
-            "Requesting activation (personal)",
-            "a1b2c3d4e5f6: Pulling fs layer",
-            "Access token is unavailable",
-            "a1b2c3d4e5f6: Download complete",
-            "Aborting batchmode due to failure:",
-            "Invalid credentials",
-        ])
+        lines = ["Requesting activation (personal)"]
+        lines.extend(f"a1b2c3d4e5f6: Pulling fs layer" for _ in range(100))
+        lines.extend(f"routine output {i}" for i in range(100))
+        lines[70] = "Aborting batchmode due to failure: compiler errors"
+        lines.extend(["Failure", "Please inspect the final report"])
+        excerpt = module.log_excerpt(lines)
         self.assertIn("Requesting activation (personal)", excerpt)
-        self.assertIn("Access token is unavailable", excerpt)
-        self.assertIn("Invalid credentials", excerpt)
-        self.assertFalse(any("Pulling fs layer" in line or "Download complete" in line for line in excerpt))
+        self.assertIn("Aborting batchmode due to failure: compiler errors", excerpt)
+        self.assertIn("Please inspect the final report", excerpt)
+        self.assertFalse(any("Pulling fs layer" in line for line in excerpt))
 
     def test_story_portrait_has_original_faces_and_lightweight_idle_motion(self):
         ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()

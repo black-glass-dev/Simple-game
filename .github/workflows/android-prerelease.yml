@@ -94,7 +94,11 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
-        run: python3 scripts/redact-unity-artifacts.py artifacts/unity-tests
+        run: |
+          if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+            sudo -n chown -R "$(id -u):$(id -g)" artifacts/unity-tests
+          fi
+          python3 scripts/redact-unity-artifacts.py artifacts/unity-tests
       - name: Add redacted Unity test diagnostics to job summary
         if: ${{ always() && steps.redact-test-logs.outcome == 'success' }}
         run: python3 scripts/write-unity-diagnostic-summary.py artifacts/unity-tests 'Unity EditMode diagnostics'
@@ -179,6 +183,9 @@ jobs:
           BUILD_RESULT: ${{ steps.unity-build.outcome }}
         run: |
           printf 'Unity build command outcome: %s\n' "${BUILD_RESULT:-not-started}" > artifacts/unity-build/build-outcome.txt
+          if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+            sudo -n chown -R "$(id -u):$(id -g)" artifacts/unity-build
+          fi
           python3 scripts/redact-unity-artifacts.py artifacts/unity-build
       - name: Add redacted Unity build diagnostics to job summary
         if: ${{ always() && steps.redact-build-logs.outcome == 'success' }}

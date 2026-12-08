@@ -10,24 +10,44 @@ from pathlib import Path
 
 MAX_DIAGNOSTIC_BYTES = 12_000
 MAX_LOG_LINES = 80
-HEAD_LOG_LINES = 40
-TAIL_LOG_LINES = MAX_LOG_LINES - HEAD_LOG_LINES
+HEAD_LOG_LINES = 12
+TAIL_LOG_LINES = 15
+
+DOCKER_PROGRESS = re.compile(
+    r"^[0-9a-f]{12}: (?:Pulling fs layer|Waiting|Downloading|Verifying Checksum|Download complete|Pull complete|Already exists)$"
+)
+IMPORTANT_FAILURE = re.compile(
+    r"(?i)(?:\[error\]|\berror\b|\bfail(?:ed|ure)?\b|\bexception\b|\bfatal\b|aborting batchmode|scripts have compiler errors)"
+)
 
 
 def log_excerpt(lines: list[str]) -> list[str]:
-    """Drop repetitive Docker pull progress, then keep startup and final errors."""
-    docker_progress = re.compile(
-        r"^[0-9a-f]{12}: (?:Pulling fs layer|Waiting|Downloading|Verifying Checksum|Download complete|Pull complete|Already exists)$"
-    )
-    lines = [line for line in lines if not docker_progress.match(line)]
+    """Remove Docker pull chatter and preserve startup, failures, and final lines."""
+    lines = [line for line in lines if not DOCKER_PROGRESS.match(line)]
     if len(lines) <= MAX_LOG_LINES:
         return lines
-    omitted = len(lines) - MAX_LOG_LINES
-    return (
-        lines[:HEAD_LOG_LINES]
-        + [f"... {omitted} middle log lines omitted ..."]
-        + lines[-TAIL_LOG_LINES:]
-    )
+
+    selected = set(range(min(HEAD_LOG_LINES, len(lines))))
+    selected.update(range(max(0, len(lines) - TAIL_LOG_LINES), len(lines)))
+    failure_indexes = [i for i, line in enumerate(lines) if IMPORTANT_FAILURE.search(line)]
+    # Keep neighborhoods around the most recent/high-signal errors, which tend
+    # to contain Unity's actual failure reason after a verbose container run.
+    for index in failure_indexes[-20:]:
+        selected.update(range(max(0, index - 1), min(len(lines), index + 2)))
+    if len(selected) > MAX_LOG_LINES:
+        protected = set(range(min(HEAD_LOG_LINES, len(lines))))
+        protected.update(range(max(0, len(lines) - TAIL_LOG_LINES), len(lines)))
+        remaining = sorted(selected - protected)
+        selected = protected | set(remaining[-(MAX_LOG_LINES - len(protected)):])
+
+    output: list[str] = []
+    previous = -1
+    for index in sorted(selected):
+        if previous >= 0 and index > previous + 1:
+            output.append(f"... {index - previous - 1} other log lines omitted ...")
+        output.append(lines[index])
+        previous = index
+    return output
 
 
 def diagnostic_text(root: Path) -> str:
@@ -37,7 +57,7 @@ def diagnostic_text(root: Path) -> str:
             lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             continue
-        parts.append(f"--- {log_path.name} (startup and final {MAX_LOG_LINES}-line excerpt) ---")
+        parts.append(f"--- {log_path.name} (startup, failure, and final excerpt) ---")
         parts.extend(log_excerpt(lines))
 
     for text_path in sorted(root.rglob("*.txt")):

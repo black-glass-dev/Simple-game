@@ -33,6 +33,16 @@ def scrub(data: bytes, secrets: list[bytes]) -> bytes:
         lambda match: match.group(1) + b"'[REDACTED]'",
         data,
     )
+    data = re.sub(
+        rb"(?im)^.*access token.*$",
+        b"Unity licensing access-token event redacted.",
+        data,
+    )
+    data = re.sub(
+        rb"(?im)^\s*(?:Session Id|Correlation Id|External correlation Id|Machine Id):.*$",
+        b"[REDACTED Unity diagnostic identifier]",
+        data,
+    )
     return data
 
 
