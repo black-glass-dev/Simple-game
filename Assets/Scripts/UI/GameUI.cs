@@ -133,15 +133,15 @@ namespace LanternsOfSaltwind.UI
         {
             AddText("Harbor label", root, new Vector2(0.055f, 0.954f), new Vector2(0.65f, 0.994f), "SALTWIND ISLAND  /  DAY ONE", 16, Muted, FontStyle.Bold, TextAnchor.MiddleLeft);
             AddText("Game title", root, new Vector2(0.055f, 0.905f), new Vector2(0.69f, 0.963f), "Lanterns of Saltwind", 36, Ink, FontStyle.Bold, TextAnchor.MiddleLeft);
-            RectTransform coin = AddPanel("Shell counter", root, new Vector2(0.68f, 0.928f), new Vector2(0.94f, 0.974f), Cream);
+            RectTransform coin = AddPanel("Shell counter", root, new Vector2(0.68f, 0.928f), new Vector2(0.94f, 0.974f), Cream).rectTransform;
             coinsText = AddText("Shells", coin, Vector2.zero, Vector2.one, "SHELLS 0", 19, Ink, FontStyle.Bold, TextAnchor.MiddleCenter);
-            RectTransform level = AddPanel("Level counter", root, new Vector2(0.68f, 0.895f), new Vector2(0.84f, 0.924f), Hex("F3E1B9"));
+            RectTransform level = AddPanel("Level counter", root, new Vector2(0.68f, 0.895f), new Vector2(0.84f, 0.924f), Hex("F3E1B9")).rectTransform;
             xpText = AddText("Experience", level, Vector2.zero, Vector2.one, "LV 1  /  0 XP", 14, Ink, FontStyle.Bold, TextAnchor.MiddleCenter);
         }
 
         private void BuildObjective()
         {
-            RectTransform card = AddPanel("Next objective card", root, new Vector2(0.045f, 0.825f), new Vector2(0.955f, 0.892f), Hex("FFF9EC"));
+            RectTransform card = AddPanel("Next objective card", root, new Vector2(0.045f, 0.825f), new Vector2(0.955f, 0.892f), Hex("FFF9EC")).rectTransform;
             AddText("Objective eyebrow", card, new Vector2(0.035f, 0.57f), new Vector2(0.965f, 0.97f), "YOUR NEXT STEP", 14, Sea, FontStyle.Bold, TextAnchor.MiddleLeft);
             objectiveText = AddText("Objective", card, new Vector2(0.035f, 0.04f), new Vector2(0.965f, 0.64f), "", 19, Ink, FontStyle.Bold, TextAnchor.MiddleLeft);
             objectiveText.resizeTextForBestFit = true;
@@ -177,7 +177,7 @@ namespace LanternsOfSaltwind.UI
                 float width = 0.315f;
                 float gap = 0.025f;
                 float left = i * (width + gap);
-                RectTransform card = AddPanel("Order " + (i + 1), ordersRoot, new Vector2(left, 0.02f), new Vector2(left + width, 0.98f), Cream);
+                RectTransform card = AddPanel("Order " + (i + 1), ordersRoot, new Vector2(left, 0.02f), new Vector2(left + width, 0.98f), Cream).rectTransform;
                 OrderDropTarget target = card.gameObject.AddComponent<OrderDropTarget>();
                 target.Initialize(this, i);
                 orderCards.Add(card.gameObject);
@@ -200,7 +200,7 @@ namespace LanternsOfSaltwind.UI
                     float xMax = (float)(col + 1) / GameCatalog.BoardWidth;
                     float yMax = 1f - (float)row / GameCatalog.BoardHeight;
                     float yMin = 1f - (float)(row + 1) / GameCatalog.BoardHeight;
-                    RectTransform tile = AddPanel("Board cell " + cell, boardRoot, new Vector2(xMin, yMin), new Vector2(xMax, yMax), Hex((row + col) % 2 == 0 ? "DAE6D9" : "D1E0D3"));
+                    RectTransform tile = AddPanel("Board cell " + cell, boardRoot, new Vector2(xMin, yMin), new Vector2(xMax, yMax), Hex((row + col) % 2 == 0 ? "DAE6D9" : "D1E0D3")).rectTransform;
                     SetOffsets(tile, 4, 4, -4, -4);
                     BoardCellDropTarget target = tile.gameObject.AddComponent<BoardCellDropTarget>();
                     target.Initialize(this, cell);
@@ -211,7 +211,7 @@ namespace LanternsOfSaltwind.UI
 
         private void BuildFooter()
         {
-            RectTransform footer = AddPanel("Kettle and recovery", root, new Vector2(0.045f, 0.045f), new Vector2(0.955f, 0.205f), Hex("FFF8E9"));
+            RectTransform footer = AddPanel("Kettle and recovery", root, new Vector2(0.045f, 0.045f), new Vector2(0.955f, 0.205f), Hex("FFF8E9")).rectTransform;
             kettleButton = AddButton("Kettle generator", footer, new Vector2(0.025f, 0.44f), new Vector2(0.36f, 0.93f), Sea, "BREW  /  1", 21, () => session.Generate());
             AddText("Kettle label", footer, new Vector2(0.025f, 0.10f), new Vector2(0.36f, 0.45f), "DUNELEAF KETTLE", 13, Muted, FontStyle.Bold, TextAnchor.MiddleCenter);
             clearButton = AddButton("Clear small item", footer, new Vector2(0.39f, 0.48f), new Vector2(0.60f, 0.88f), Hex("E6D5B9"), "CLEAR 1", 15, () => session.ClearOneSmallItem());
