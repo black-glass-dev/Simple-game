@@ -1,3 +1,4 @@
+import base64
 import importlib.util
 import json
 import os
@@ -225,6 +226,24 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("Aborting batchmode due to failure: compiler errors", excerpt)
         self.assertIn("Please inspect the final report", excerpt)
         self.assertFalse(any("Pulling fs layer" in line for line in excerpt))
+
+    def test_unity_failure_annotation_prioritizes_errors_and_fits_github_limit(self):
+        script = ROOT / "scripts/emit-unity-diagnostic-annotation.py"
+        spec = importlib.util.spec_from_file_location("unity_diagnostics_compact", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "unity-editor.log").write_text(
+                "routine licensing chatter\n" * 500
+                + "FAILURE: Gradle task assembleDebug failed with an exception\n"
+                + "Execution failed for task :launcher:packageDebug\n"
+                + "routine shutdown chatter\n" * 20
+            )
+            excerpt = module.diagnostic_text(root)
+        self.assertIn("FAILURE: Gradle task assembleDebug failed", excerpt)
+        self.assertLessEqual(len(excerpt.encode("utf-8")), module.MAX_DIAGNOSTIC_BYTES + 100)
+        self.assertLess(len(base64.b64encode(excerpt.encode("utf-8"))), 3600)
 
     def test_story_portrait_has_original_faces_and_lightweight_idle_motion(self):
         ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()

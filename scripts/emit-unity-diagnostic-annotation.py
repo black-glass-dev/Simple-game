@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Expose a compact, already-redacted Unity diagnostic through a GitHub check annotation."""
+"""Expose compact, already-redacted Unity diagnostics through a GitHub check annotation."""
 from __future__ import annotations
 
 import base64
@@ -8,7 +8,9 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-MAX_DIAGNOSTIC_BYTES = 12_000
+# GitHub truncates annotation messages at about 4 KB. Keep the encoded payload
+# below that limit so actual compiler/Gradle failures survive in the check UI.
+MAX_DIAGNOSTIC_BYTES = 2400
 MAX_LOG_LINES = 80
 HEAD_LOG_LINES = 12
 TAIL_LOG_LINES = 15
@@ -17,7 +19,8 @@ DOCKER_PROGRESS = re.compile(
     r"^[0-9a-f]{12}: (?:Pulling fs layer|Waiting|Downloading|Verifying Checksum|Download complete|Pull complete|Already exists)$"
 )
 IMPORTANT_FAILURE = re.compile(
-    r"(?i)(?:\[error\]|\berror\b|\bfail(?:ed|ure)?\b|\bexception\b|\bfatal\b|aborting batchmode|scripts have compiler errors)"
+    r"(?i)(?:error CS\d+|FAILURE:|BuildFailedException|Gradle.*failed|error:|\[error\]|\berror\b|"
+    r"\bfail(?:ed|ure)?\b|\bexception\b|\bfatal\b|aborting batchmode|scripts have compiler errors|exit code [1-9])"
 )
 
 
@@ -51,23 +54,35 @@ def log_excerpt(lines: list[str]) -> list[str]:
 
 
 def diagnostic_text(root: Path) -> str:
-    parts: list[str] = []
+    """Prioritize failure excerpts, then clip to the annotation-safe size."""
+    failure_parts: list[str] = []
+    tail_parts: list[str] = []
     for log_path in sorted(root.rglob("*.log")):
         try:
-            lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            lines = [line for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                     if not DOCKER_PROGRESS.match(line)]
         except OSError:
             continue
-        parts.append(f"--- {log_path.name} (startup, failure, and final excerpt) ---")
-        parts.extend(log_excerpt(lines))
+        if not lines:
+            continue
+        failures = [i for i, line in enumerate(lines) if IMPORTANT_FAILURE.search(line)]
+        if failures:
+            selected: set[int] = set()
+            for index in failures[-10:]:
+                selected.update(range(max(0, index - 1), min(len(lines), index + 2)))
+            excerpt = [lines[i] for i in sorted(selected)]
+            failure_parts.append(f"--- {log_path.name}: failure excerpt ---\n" + "\n".join(excerpt))
+        # Keep a small tail from the runner/editor logs for exit status context.
+        tail_parts.append(f"--- {log_path.name}: final lines ---\n" + "\n".join(lines[-5:]))
 
+    detail_parts: list[str] = []
     for text_path in sorted(root.rglob("*.txt")):
         try:
             text = text_path.read_text(encoding="utf-8", errors="replace").strip()
         except OSError:
             continue
         if text:
-            parts.append(f"--- {text_path.name} ---")
-            parts.append(text)
+            detail_parts.append(f"--- {text_path.name} ---\n{text}")
 
     for xml_path in sorted(root.rglob("*.xml")):
         try:
@@ -82,13 +97,19 @@ def diagnostic_text(root: Path) -> str:
             name = case.attrib.get("fullName") or case.attrib.get("fullname") or case.attrib.get("name", "Unnamed test")
             failure = next((node for node in case if node.tag.lower().endswith("failure")), None)
             message = " ".join(((failure.findtext("message") if failure is not None else "") or "").split())
-            parts.append(f"FAILED TEST: {name}" + (f" — {message}" if message else ""))
+            detail_parts.append(f"FAILED TEST: {name}" + (f" — {message}" if message else ""))
 
+    parts = failure_parts + detail_parts + tail_parts
     text = "\n".join(parts).strip() or "No Unity diagnostic output was generated."
     encoded = text.encode("utf-8", errors="replace")
     if len(encoded) > MAX_DIAGNOSTIC_BYTES:
-        encoded = b"[Diagnostic excerpt truncated to fit the GitHub annotation. Full redacted files are in the workflow artifact.]\n" + encoded[-MAX_DIAGNOSTIC_BYTES:]
-    return encoded.decode("utf-8", errors="replace")
+        # Since failure excerpts and outcomes lead the text, preserve them rather
+        # than the verbose startup/license chatter at the start of the log files.
+        encoded = encoded[:MAX_DIAGNOSTIC_BYTES]
+        while encoded and (encoded[-1] & 0xC0) == 0x80:
+            encoded = encoded[:-1]
+        text = encoded.decode("utf-8", errors="ignore") + "\n[Diagnostic excerpt clipped to fit the GitHub annotation.]"
+    return text
 
 
 if __name__ == "__main__":
