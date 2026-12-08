@@ -185,6 +185,9 @@ jobs:
       - name: Add redacted Unity build diagnostics to job summary
         if: ${{ always() && steps.redact-build-logs.outcome == 'success' }}
         run: python3 scripts/write-unity-diagnostic-summary.py artifacts/unity-build 'Unity Android build diagnostics'
+      - name: Emit redacted Unity build diagnostic annotation
+        if: ${{ always() && steps.redact-build-logs.outcome == 'success' }}
+        run: python3 scripts/emit-unity-diagnostic-annotation.py artifacts/unity-build 'Unity Android build diagnostics'
       - name: Upload redacted Unity build diagnostics
         if: ${{ always() && steps.redact-build-logs.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
