@@ -9,6 +9,20 @@ from pathlib import Path
 
 MAX_DIAGNOSTIC_BYTES = 12_000
 MAX_LOG_LINES = 80
+HEAD_LOG_LINES = 40
+TAIL_LOG_LINES = MAX_LOG_LINES - HEAD_LOG_LINES
+
+
+def log_excerpt(lines: list[str]) -> list[str]:
+    """Keep startup/activation and final error lines; drop noisy middle sections."""
+    if len(lines) <= MAX_LOG_LINES:
+        return lines
+    omitted = len(lines) - MAX_LOG_LINES
+    return (
+        lines[:HEAD_LOG_LINES]
+        + [f"... {omitted} middle log lines omitted ..."]
+        + lines[-TAIL_LOG_LINES:]
+    )
 
 
 def diagnostic_text(root: Path) -> str:
@@ -18,8 +32,8 @@ def diagnostic_text(root: Path) -> str:
             lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
             continue
-        parts.append(f"--- {log_path.name} (last {MAX_LOG_LINES} lines) ---")
-        parts.extend(lines[-MAX_LOG_LINES:])
+        parts.append(f"--- {log_path.name} (startup and final {MAX_LOG_LINES}-line excerpt) ---")
+        parts.extend(log_excerpt(lines))
 
     for text_path in sorted(root.rglob("*.txt")):
         try:
