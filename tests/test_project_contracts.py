@@ -42,10 +42,12 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn(f"guid: {script_guid}, type: 3", scene)
         self.assertTrue((ROOT / scene_path).is_file())
 
-    def test_ui_assembly_references_the_builtin_audio_module_used_by_chimes(self):
+    def test_audio_module_package_is_declared_for_ui_chimes(self):
+        dependencies = json.loads((ROOT / "Packages/manifest.json").read_text())["dependencies"]
+        self.assertEqual(dependencies.get("com.unity.modules.audio"), "1.0.0")
         assembly = json.loads((ROOT / "Assets/Scripts/UI/Saltwind.UI.asmdef").read_text())
         self.assertIn("Saltwind.Gameplay", assembly["references"])
-        self.assertIn("UnityEngine.AudioModule", assembly["references"])
+        self.assertNotIn("UnityEngine.AudioModule", assembly["references"])
         ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()
         for audio_type in ("AudioClip", "AudioSource"):
             self.assertIn(audio_type, ui)
@@ -53,6 +55,7 @@ class ProjectContractTests(unittest.TestCase):
     def test_packages_are_small_and_locking_ui_and_test_tools(self):
         dependencies = json.loads((ROOT / "Packages/manifest.json").read_text())["dependencies"]
         self.assertEqual(dependencies, {
+            "com.unity.modules.audio": "1.0.0",
             "com.unity.test-framework": "1.4.6",
             "com.unity.ugui": "2.0.0",
         })
