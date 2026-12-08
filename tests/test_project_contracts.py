@@ -42,6 +42,11 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn(f"guid: {script_guid}, type: 3", scene)
         self.assertTrue((ROOT / scene_path).is_file())
 
+    def test_panel_rect_transform_assignments_use_image_rect_transform(self):
+        ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()
+        self.assertIn("private Image AddPanel(", ui)
+        self.assertNotRegex(ui, r"RectTransform\s+\w+\s*=\s*AddPanel\([^;\n]*\);")
+
     def test_audio_module_package_is_declared_for_ui_chimes(self):
         dependencies = json.loads((ROOT / "Packages/manifest.json").read_text())["dependencies"]
         self.assertEqual(dependencies.get("com.unity.modules.audio"), "1.0.0")
