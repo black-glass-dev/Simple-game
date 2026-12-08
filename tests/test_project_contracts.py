@@ -42,6 +42,14 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn(f"guid: {script_guid}, type: 3", scene)
         self.assertTrue((ROOT / scene_path).is_file())
 
+    def test_ui_assembly_references_the_builtin_audio_module_used_by_chimes(self):
+        assembly = json.loads((ROOT / "Assets/Scripts/UI/Saltwind.UI.asmdef").read_text())
+        self.assertIn("Saltwind.Gameplay", assembly["references"])
+        self.assertIn("UnityEngine.AudioModule", assembly["references"])
+        ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()
+        for audio_type in ("AudioClip", "AudioSource"):
+            self.assertIn(audio_type, ui)
+
     def test_packages_are_small_and_locking_ui_and_test_tools(self):
         dependencies = json.loads((ROOT / "Packages/manifest.json").read_text())["dependencies"]
         self.assertEqual(dependencies, {
@@ -191,7 +199,7 @@ class ProjectContractTests(unittest.TestCase):
             self.assertNotIn(sensitive, clean)
         self.assertIn(b"credential details redacted", clean)
         self.assertIn(b"access-token event redacted", clean)
-        self.assertIn(b"[REDACTED Unity diagnostic identifier]", clean)
+        self.assertIn(b"Machine Id: [REDACTED]", clean)
         self.assertIn(b"--username [REDACTED] --password [REDACTED]", clean)
 
     def test_unity_diagnostic_excerpt_keeps_activation_errors_not_docker_pull_chatter(self):

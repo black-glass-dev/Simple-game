@@ -39,8 +39,8 @@ def scrub(data: bytes, secrets: list[bytes]) -> bytes:
         data,
     )
     data = re.sub(
-        rb"(?im)^\s*(?:Session Id|Correlation Id|External correlation Id|Machine Id):.*$",
-        b"[REDACTED Unity diagnostic identifier]",
+        rb"(?i)(?:Session Id|Correlation Id|External correlation Id|Machine Id):\s*[^,\r\n]+",
+        lambda match: match.group(0).split(b":", 1)[0] + b": [REDACTED]",
         data,
     )
     return data

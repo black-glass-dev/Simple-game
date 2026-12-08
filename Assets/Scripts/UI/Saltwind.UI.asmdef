@@ -1,7 +1,10 @@
 {
   "name": "Saltwind.UI",
   "rootNamespace": "LanternsOfSaltwind.UI",
-  "references": ["Saltwind.Gameplay"],
+  "references": [
+    "Saltwind.Gameplay",
+    "UnityEngine.AudioModule"
+  ],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,
