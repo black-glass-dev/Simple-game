@@ -108,6 +108,8 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("UNITY_PASSWORD", workflow)
         self.assertIn("run: bash scripts/run-unity-android-build.sh", workflow)
         self.assertIn("run-unity-editmode-tests.sh", workflow)
+        test_runner = (ROOT / "scripts/run-unity-editmode-tests.sh").read_text()
+        self.assertNotIn("noCoverageEnabled", test_runner)
         self.assertIn("Emit redacted Unity test diagnostic annotation", workflow)
         self.assertIn("Emit redacted Unity build diagnostic annotation", workflow)
         self.assertIn("`UNITY_EMAIL` and `UNITY_PASSWORD`", (ROOT / "README.md").read_text())
@@ -135,6 +137,10 @@ class ProjectContractTests(unittest.TestCase):
         annotation = (ROOT / "scripts/emit-unity-diagnostic-annotation.py").read_text()
         self.assertIn("UNITY_DIAGNOSTIC_B64", annotation)
         self.assertIn("MAX_DIAGNOSTIC_BYTES", annotation)
+        self.assertIn("HEAD_LOG_LINES", annotation)
+        self.assertIn("TAIL_LOG_LINES", annotation)
+        self.assertIn("lines[:HEAD_LOG_LINES]", annotation)
+        self.assertIn("lines[-TAIL_LOG_LINES:]", annotation)
 
     def test_story_portrait_has_original_faces_and_lightweight_idle_motion(self):
         ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()

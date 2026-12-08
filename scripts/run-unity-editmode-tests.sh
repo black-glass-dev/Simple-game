@@ -60,7 +60,6 @@ log "Starting Unity EditMode tests with the project-pinned Editor and GameCI ima
 set +e
 "$cli" test --docker --dockerShmSize=1025m --engine=unity . \
   --testPlatforms=editmode \
-  --no-coverageEnabled \
   --artifactsPath=artifacts/unity-tests \
   --containerRegistryImageVersion=4 2>&1 | tee -a "$raw_log" >/dev/null
 status=${PIPESTATUS[0]}
