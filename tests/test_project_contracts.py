@@ -235,7 +235,7 @@ class ProjectContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "unity-editor.log").write_text(
-                "routine licensing chatter\n" * 500
+                "warning: native compiler reported failed file with format token %P\n" * 500
                 + "FAILURE: Gradle task assembleDebug failed with an exception\n"
                 + "Execution failed for task :launcher:packageDebug\n"
                 + "routine shutdown chatter\n" * 20

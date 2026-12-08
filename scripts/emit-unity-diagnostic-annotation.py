@@ -23,6 +23,14 @@ IMPORTANT_FAILURE = re.compile(
     r"\bfail(?:ed|ure)?\b|\bexception\b|\bfatal\b|aborting batchmode|scripts have compiler errors|exit code [1-9])"
 )
 
+FATAL_FAILURE = re.compile(
+    r"(?i)(?:error CS\d+|\bfatal\b|\berror:\s|FAILURE:|BuildFailedException|"
+    r"(?:Gradle|Android|IL2CPP).*(?:failed|error|exception)|Execution failed for task|"
+    r"Build completed with a result of Failed|Error building Player|failed to build|"
+    r"aborting batchmode due to failure|scripts have compiler errors|build command exited with code [1-9]|"
+    r"Process completed with exit code [1-9])"
+)
+
 
 def log_excerpt(lines: list[str]) -> list[str]:
     """Remove Docker pull chatter and preserve startup, failures, and final lines."""
@@ -54,8 +62,9 @@ def log_excerpt(lines: list[str]) -> list[str]:
 
 
 def diagnostic_text(root: Path) -> str:
-    """Prioritize failure excerpts, then clip to the annotation-safe size."""
-    failure_parts: list[str] = []
+    """Prioritize fatal build errors, then clip to the annotation-safe size."""
+    fatal_parts: list[str] = []
+    other_failure_parts: list[str] = []
     tail_parts: list[str] = []
     for log_path in sorted(root.rglob("*.log")):
         try:
@@ -65,15 +74,18 @@ def diagnostic_text(root: Path) -> str:
             continue
         if not lines:
             continue
-        failures = [i for i, line in enumerate(lines) if IMPORTANT_FAILURE.search(line)]
-        if failures:
-            selected: set[int] = set()
-            for index in failures[-10:]:
-                selected.update(range(max(0, index - 1), min(len(lines), index + 2)))
-            excerpt = [lines[i] for i in sorted(selected)]
-            failure_parts.append(f"--- {log_path.name}: failure excerpt ---\n" + "\n".join(excerpt))
+        fatal_indexes = [i for i, line in enumerate(lines) if FATAL_FAILURE.search(line)]
+        if fatal_indexes:
+            excerpt = [lines[i][:500] for i in fatal_indexes[-8:]]
+            fatal_parts.append(f"--- {log_path.name}: high-signal failure lines ---\n" + "\n".join(excerpt))
+        else:
+            failure_indexes = [i for i, line in enumerate(lines)
+                               if IMPORTANT_FAILURE.search(line) and "warning:" not in line.lower()]
+            if failure_indexes:
+                excerpt = [lines[i][:500] for i in failure_indexes[-4:]]
+                other_failure_parts.append(f"--- {log_path.name}: failure excerpt ---\n" + "\n".join(excerpt))
         # Keep a small tail from the runner/editor logs for exit status context.
-        tail_parts.append(f"--- {log_path.name}: final lines ---\n" + "\n".join(lines[-5:]))
+        tail_parts.append(f"--- {log_path.name}: final lines ---\n" + "\n".join(line[:300] for line in lines[-4:]))
 
     detail_parts: list[str] = []
     for text_path in sorted(root.rglob("*.txt")):
@@ -82,7 +94,7 @@ def diagnostic_text(root: Path) -> str:
         except OSError:
             continue
         if text:
-            detail_parts.append(f"--- {text_path.name} ---\n{text}")
+            detail_parts.append(f"--- {text_path.name} ---\n{text[:500]}")
 
     for xml_path in sorted(root.rglob("*.xml")):
         try:
@@ -99,12 +111,12 @@ def diagnostic_text(root: Path) -> str:
             message = " ".join(((failure.findtext("message") if failure is not None else "") or "").split())
             detail_parts.append(f"FAILED TEST: {name}" + (f" — {message}" if message else ""))
 
-    parts = failure_parts + detail_parts + tail_parts
+    parts = fatal_parts + other_failure_parts + detail_parts + tail_parts
     text = "\n".join(parts).strip() or "No Unity diagnostic output was generated."
     encoded = text.encode("utf-8", errors="replace")
     if len(encoded) > MAX_DIAGNOSTIC_BYTES:
-        # Since failure excerpts and outcomes lead the text, preserve them rather
-        # than the verbose startup/license chatter at the start of the log files.
+        # Fatal lines and outcomes lead the text, ahead of compiler warnings and
+        # verbose startup/license chatter, so clipping retains the actual cause.
         encoded = encoded[:MAX_DIAGNOSTIC_BYTES]
         while encoded and (encoded[-1] & 0xC0) == 0x80:
             encoded = encoded[:-1]
