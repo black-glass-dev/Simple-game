@@ -1,13 +1,39 @@
 #!/usr/bin/env python3
-"""Scrub Unity credential values from a diagnostics directory before upload."""
+"""Scrub Unity credential values from diagnostics before upload or annotation."""
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
 SENSITIVE_SUFFIXES = {".ulf", ".keystore", ".jks", ".p12", ".pfx", ".p8"}
 SECRET_NAMES = ("UNITY_EMAIL", "UNITY_PASSWORD", "UNITY_SERIAL", "UNITY_LICENSE")
+
+
+def scrub(data: bytes, secrets: list[bytes]) -> bytes:
+    for secret in secrets:
+        data = data.replace(secret, b"[REDACTED]")
+
+    # The licensing client can echo an @response-file error derived from an
+    # argument value even when GitHub masks the complete secret. Hide the full
+    # parser error line and every credential argument, not just exact values.
+    data = re.sub(
+        rb"(?im)^.*one or more errors occurred while parsing the command line arguments.*$",
+        b"Unity licensing client failed to parse activation arguments; credential details redacted.",
+        data,
+    )
+    data = re.sub(
+        rb"(?i)(--(?:username|password)(?:=|\s+))\S+",
+        lambda match: match.group(1) + b"[REDACTED]",
+        data,
+    )
+    data = re.sub(
+        rb"(?i)(response file not found\s+)[\"'][^\"']*[\"']",
+        lambda match: match.group(1) + b"'[REDACTED]'",
+        data,
+    )
+    return data
 
 
 def redact_tree(root: Path, log_source: Path | None = None, log_destination: Path | None = None) -> None:
@@ -18,14 +44,9 @@ def redact_tree(root: Path, log_source: Path | None = None, log_destination: Pat
         if os.environ.get(name)
     ]
 
-    def scrub(data: bytes) -> bytes:
-        for secret in secrets:
-            data = data.replace(secret, b"[REDACTED]")
-        return data
-
     if log_destination is not None:
         if log_source is not None and log_source.is_file():
-            log_destination.write_bytes(scrub(log_source.read_bytes()))
+            log_destination.write_bytes(scrub(log_source.read_bytes(), secrets))
         else:
             log_destination.write_text(
                 "No GameCI output was captured before the test step stopped.\n",
@@ -43,7 +64,7 @@ def redact_tree(root: Path, log_source: Path | None = None, log_destination: Pat
             continue
         if log_destination is not None and path == log_destination:
             continue
-        path.write_bytes(scrub(path.read_bytes()))
+        path.write_bytes(scrub(path.read_bytes(), secrets))
         redacted += 1
     print(f"Sanitized {redacted} Unity diagnostic file(s); removed {removed} credential-file candidate(s).")
 
