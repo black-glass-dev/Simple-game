@@ -61,6 +61,7 @@ set +e
 "$cli" test --docker --dockerShmSize=1025m --engine=unity . \
   --testPlatforms=editmode \
   --artifactsPath=artifacts/unity-tests \
+  --dockerEnv=UNITY_LICENSING_CLIENT_PATH=/github/workspace/scripts/unity-licensing-client-wrapper.sh \
   --containerRegistryImageVersion=4 2>&1 | tee -a "$raw_log" >/dev/null
 status=${PIPESTATUS[0]}
 set -e

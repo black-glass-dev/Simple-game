@@ -1,6 +1,9 @@
 import importlib.util
 import json
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -111,6 +114,7 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("run-unity-editmode-tests.sh", workflow)
         test_runner = (ROOT / "scripts/run-unity-editmode-tests.sh").read_text()
         self.assertNotIn("noCoverageEnabled", test_runner)
+        self.assertIn("--dockerEnv=UNITY_LICENSING_CLIENT_PATH=/github/workspace/scripts/unity-licensing-client-wrapper.sh", test_runner)
         self.assertIn("Emit redacted Unity test diagnostic annotation", workflow)
         self.assertIn("Emit redacted Unity build diagnostic annotation", workflow)
         self.assertIn("`UNITY_EMAIL` and `UNITY_PASSWORD`", (ROOT / "README.md").read_text())
@@ -126,7 +130,9 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("tee -a \"$raw_log\"", runner)
         self.assertIn("redact-unity-artifacts.py", runner)
         self.assertIn("containerRegistryImageVersion=4", runner)
+        self.assertIn("--dockerEnv=UNITY_LICENSING_CLIENT_PATH=/github/workspace/scripts/unity-licensing-client-wrapper.sh", runner)
         self.assertTrue((ROOT / "scripts/run-unity-android-build.sh").stat().st_mode & 0o111)
+        self.assertTrue((ROOT / "scripts/unity-licensing-client-wrapper.sh").stat().st_mode & 0o111)
 
         redactor = (ROOT / "scripts/redact-unity-artifacts.py").read_text()
         summary = (ROOT / "scripts/write-unity-diagnostic-summary.py").read_text()
@@ -142,6 +148,45 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("TAIL_LOG_LINES", annotation)
         self.assertIn("lines[:HEAD_LOG_LINES]", annotation)
         self.assertIn("lines[-TAIL_LOG_LINES:]", annotation)
+
+    def test_unity_licensing_wrapper_protects_leading_at_credential_arguments(self):
+        wrapper = ROOT / "scripts/unity-licensing-client-wrapper.sh"
+        with tempfile.TemporaryDirectory() as temporary:
+            temp = Path(temporary)
+            mock_client = temp / "mock-client.sh"
+            capture = temp / "args.txt"
+            mock_client.write_text("#!/usr/bin/env bash\nprintf '%s\\n' \"$@\" > \"$CAPTURE_ARGS\"\n")
+            mock_client.chmod(0o755)
+            env = os.environ.copy()
+            env["UNITY_LICENSING_CLIENT_REAL_PATH"] = str(mock_client)
+            env["CAPTURE_ARGS"] = str(capture)
+            subprocess.run(
+                [str(wrapper), "--activate-all", "--username", "safe-user", "--password", "@private-value"],
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            args = capture.read_text().splitlines()
+        self.assertEqual(args, ["--activate-all", "--username=safe-user", "--password=@private-value"])
+
+    def test_redactor_hides_licensing_argument_and_response_file_details(self):
+        script = ROOT / "scripts/redact-unity-artifacts.py"
+        spec = importlib.util.spec_from_file_location("unity_redactor", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        raw = (
+            b"One or more errors occurred while parsing the command line arguments "
+            b"(--username private-user --password private-password): Response file not found 'private-fragment', "
+            b"Required argument missing for option: '--password'.\n"
+            b"--username private-user --password private-password\n"
+        )
+        clean = module.scrub(raw, [b"private-user", b"private-password"])
+        self.assertNotIn(b"private-user", clean)
+        self.assertNotIn(b"private-password", clean)
+        self.assertNotIn(b"private-fragment", clean)
+        self.assertIn(b"credential details redacted", clean)
+        self.assertIn(b"--username [REDACTED] --password [REDACTED]", clean)
 
     def test_unity_diagnostic_excerpt_keeps_activation_errors_not_docker_pull_chatter(self):
         script = ROOT / "scripts/emit-unity-diagnostic-annotation.py"

@@ -75,6 +75,7 @@ set +e
   --buildsPath=build \
   --androidExportType=androidPackage \
   --androidTargetSdkVersion=36 \
+  --dockerEnv=UNITY_LICENSING_CLIENT_PATH=/github/workspace/scripts/unity-licensing-client-wrapper.sh \
   --customParameters=-logFile\ /github/workspace/artifacts/unity-build/unity-editor.log \
   --containerRegistryImageVersion=4 2>&1 | tee -a "$raw_log" >/dev/null
 status=${PIPESTATUS[0]}
