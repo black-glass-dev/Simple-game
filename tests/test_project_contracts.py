@@ -84,6 +84,24 @@ class ProjectContractTests(unittest.TestCase):
         self.assertNotIn("6000.0.", workflow)
         self.assertNotIn("pull_request:", workflow)
 
+    def test_prerelease_workflow_is_main_only_manual_and_verifies_signed_apk(self):
+        workflow = (ROOT / ".github/workflows/android-prerelease.yml").read_text()
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("github.ref == 'refs/heads/main'", workflow)
+        self.assertNotIn("pull_request:", workflow)
+        self.assertIn("contents: write", workflow)
+        self.assertIn("v0.1.0-preview.1", workflow)
+        self.assertIn("git ls-remote --exit-code", workflow)
+        self.assertIn("apksigner", workflow)
+        self.assertIn("targetSdkVersion:'36'", workflow)
+        self.assertIn("sdkVersion:'26'", workflow)
+        self.assertIn("gh release create", workflow)
+        self.assertIn("--prerelease", workflow)
+        self.assertIn("LanternsOfSaltwind-debug.apk", workflow)
+        self.assertIn("UNITY_EMAIL", workflow)
+        self.assertIn("UNITY_PASSWORD", workflow)
+        self.assertNotIn("UNITY_LICENSE:", workflow)
+
     def test_story_portrait_has_original_faces_and_lightweight_idle_motion(self):
         ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()
         idle = (ROOT / "Assets/Scripts/UI/PortraitIdle.cs").read_text()

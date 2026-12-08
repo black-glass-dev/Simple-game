@@ -43,7 +43,9 @@ This repository now contains a playable first slice assembled from Unity UI and 
 
 `.github/workflows/android-apk.yml` runs on pushes to `main` and on **Actions → Android debug APK → Run workflow** from `main` only. There is no pull-request trigger, so Unity credentials are not exposed to untrusted PR code. It runs Python project-contract checks, Unity EditMode tests, and a GameCI Android Development build. The job saves the APK and Unity test report as workflow artifacts for 14 days; no build outputs are committed. Download the APK from a successful workflow run's **Artifacts** section.
 
-The workflow pins GameCI unity-test-runner **v4.4.0** and unity-builder **v6.0.0** by commit, pins the GameCI CLI to **v0.1.77**, uses Editor image series `4`, and reads the exact Unity version from `ProjectVersion.txt`. GameCI's Ubuntu image build for Unity 6000.3.30f1 and its Android module [completed successfully on 2026-12-03](https://github.com/game-ci/docker/actions/runs/47094458336); image series 4 is selected because 6000.3.30f1 is published on that image series.
+The build workflow pins GameCI unity-test-runner **v4.4.0** and unity-builder **v6.0.0** by commit, pins the GameCI CLI to **v0.1.77**, uses Editor image series `4`, and reads the exact Unity version from `ProjectVersion.txt`. GameCI's Ubuntu image build for Unity 6000.3.30f1 and its Android module [completed successfully on 2026-12-03](https://github.com/game-ci/docker/actions/runs/47094458336); image series 4 is selected because 6000.3.30f1 is published on that image series.
+
+The separate **Android test prerelease** workflow is manual-only and runs from `main`; it is not triggered by regular pushes or pull requests. It builds and verifies a signed API 26/36 APK, then creates the first prerelease as `v0.1.0-preview.1` only if that tag/release is still unused. The release includes the APK and a SHA-256 sidecar. This is a sideload test build, not a Play Store release.
 
 Configure these GitHub Actions secret **names** in repository Settings → Secrets and variables → Actions:
 
