@@ -1,0 +1,93 @@
+name: Android debug APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-test-build:
+    name: Validate, test, and build Android APK
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run repository contract checks
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Check required Unity account secrets
+        shell: bash
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          missing=()
+          [[ -n "${UNITY_EMAIL:-}" ]] || missing+=(UNITY_EMAIL)
+          [[ -n "${UNITY_PASSWORD:-}" ]] || missing+=(UNITY_PASSWORD)
+          if (( ${#missing[@]} > 0 )); then
+            printf '::error::Missing required GitHub Actions secret name(s): %s. Add them under Settings > Secrets and variables > Actions, then rerun this workflow.\n' "${missing[*]}"
+            exit 1
+          fi
+
+      # GameCI builder v6 with CLI v0.1.77 supports account-based Personal activation.
+      # UNITY_LICENSE is not required for this activation path; do not use a machine-bound .ulf here.
+      - name: Run Unity EditMode tests
+        uses: game-ci/unity-test-runner@32e57712352b500e17974b245a6dce9e11a73213 # v4.4.0
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          projectPath: .
+          unityVersion: auto
+          cliVersion: v0.1.77
+          testMode: EditMode
+          coverageEnabled: false
+          artifactsPath: artifacts/unity-tests
+          githubToken: ''
+          containerRegistryImageVersion: '4'
+
+      - name: Save Unity test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unity-editmode-test-results
+          path: artifacts/unity-tests
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Build Android development APK
+        uses: game-ci/unity-builder@eb1b9fba120c6e62c9fb7a7a81d6c107ce004c45 # v6
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          projectPath: .
+          unityVersion: auto
+          cliVersion: v0.1.77
+          targetPlatform: Android
+          buildMethod: LanternsOfSaltwind.Editor.AndroidBuild.BuildDebug
+          buildName: LanternsOfSaltwind-debug
+          buildsPath: build
+          androidExportType: androidPackage
+          androidTargetSdkVersion: 36
+          containerRegistryImageVersion: '4'
+
+      - name: Publish APK artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: LanternsOfSaltwind-Android-debug-APK
+          path: build/Android/LanternsOfSaltwind-debug.apk
+          if-no-files-found: error
+          retention-days: 14
