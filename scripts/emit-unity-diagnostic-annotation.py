@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -14,7 +15,11 @@ TAIL_LOG_LINES = MAX_LOG_LINES - HEAD_LOG_LINES
 
 
 def log_excerpt(lines: list[str]) -> list[str]:
-    """Keep startup/activation and final error lines; drop noisy middle sections."""
+    """Drop repetitive Docker pull progress, then keep startup and final errors."""
+    docker_progress = re.compile(
+        r"^[0-9a-f]{12}: (?:Pulling fs layer|Waiting|Downloading|Verifying Checksum|Download complete|Pull complete|Already exists)$"
+    )
+    lines = [line for line in lines if not docker_progress.match(line)]
     if len(lines) <= MAX_LOG_LINES:
         return lines
     omitted = len(lines) - MAX_LOG_LINES

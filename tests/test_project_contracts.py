@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import re
 import unittest
@@ -141,6 +142,24 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("TAIL_LOG_LINES", annotation)
         self.assertIn("lines[:HEAD_LOG_LINES]", annotation)
         self.assertIn("lines[-TAIL_LOG_LINES:]", annotation)
+
+    def test_unity_diagnostic_excerpt_keeps_activation_errors_not_docker_pull_chatter(self):
+        script = ROOT / "scripts/emit-unity-diagnostic-annotation.py"
+        spec = importlib.util.spec_from_file_location("unity_diagnostics", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        excerpt = module.log_excerpt([
+            "Requesting activation (personal)",
+            "a1b2c3d4e5f6: Pulling fs layer",
+            "Access token is unavailable",
+            "a1b2c3d4e5f6: Download complete",
+            "Aborting batchmode due to failure:",
+            "Invalid credentials",
+        ])
+        self.assertIn("Requesting activation (personal)", excerpt)
+        self.assertIn("Access token is unavailable", excerpt)
+        self.assertIn("Invalid credentials", excerpt)
+        self.assertFalse(any("Pulling fs layer" in line or "Download complete" in line for line in excerpt))
 
     def test_story_portrait_has_original_faces_and_lightweight_idle_motion(self):
         ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()
