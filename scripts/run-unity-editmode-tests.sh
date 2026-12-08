@@ -15,6 +15,9 @@ mkdir -p "$artifacts_dir" "$extract_dir"
 
 redact_log() {
   local status=$?
+  if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    sudo -n chown -R "$(id -u):$(id -g)" "$artifacts_dir"
+  fi
   python3 scripts/redact-unity-artifacts.py "$artifacts_dir" "$raw_log" "$artifact_log"
   rm -f "$raw_log" "$archive"
   return "$status"

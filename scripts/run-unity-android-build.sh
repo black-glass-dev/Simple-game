@@ -14,6 +14,9 @@ mkdir -p "$diagnostics_dir" "$extract_dir"
 
 redact_log() {
   local status=$?
+  if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    sudo -n chown -R "$(id -u):$(id -g)" "$diagnostics_dir"
+  fi
   python3 scripts/redact-unity-artifacts.py "$diagnostics_dir" "$raw_log" "$diagnostics_dir/gameci-build.log"
   rm -f "$raw_log" "$archive"
   return "$status"
@@ -75,6 +78,10 @@ set +e
   --buildsPath=build \
   --androidExportType=androidPackage \
   --androidTargetSdkVersion=36 \
+  --collectUnityLogs \
+  --unityLogsOutputDir=artifacts/unity-build/unity-internal \
+  --streamUnityLogs \
+  --streamUnityLogPaths=artifacts/unity-build/unity-editor.log \
   --dockerEnv=UNITY_LICENSING_CLIENT_PATH=/github/workspace/scripts/unity-licensing-client-wrapper.sh \
   --customParameters=-logFile\ /github/workspace/artifacts/unity-build/unity-editor.log \
   --containerRegistryImageVersion=4 2>&1 | tee -a "$raw_log" >/dev/null
