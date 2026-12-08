@@ -1,62 +1,69 @@
-name: Android experimental test prerelease
+name: Build and release Android APK
 
 on:
+  workflow_dispatch:
   push:
     tags:
-      - 'v*'
+      - 'apk-v*'
 
-permissions: {}
+permissions:
+  contents: read
 
 concurrency:
-  group: android-prerelease-${{ github.ref }}
+  group: android-apk-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  validate-tag:
-    name: Validate pushed prerelease tag
-    permissions:
-      contents: read
+  validate-request:
+    name: Validate requested build source
     runs-on: ubuntu-latest
     steps:
-      - name: Check out tagged source
+      - name: Check out source and tags
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - name: Require an experimental version tag on main history
+      - name: Require main dispatch or a unique experimental version tag
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]; then
-            printf '::error::Expected a version tag like v0.1.0-preview.1; got %s.\n' "$GITHUB_REF_NAME"
-            exit 1
-          fi
-          git fetch origin main --no-tags
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            printf '::error::The tagged commit is not on main history. Refusing to build or publish.\n'
-            exit 1
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ "$REF" != refs/heads/main ]]; then
+              printf '::error::Manual APK builds must be dispatched from main; received %s.\n' "$REF"
+              exit 1
+            fi
+          else
+            if [[ ! "$REF_NAME" =~ ^apk-v[0-9]{8}\.[0-9]+\.[0-9]+$ ]]; then
+              printf '::error::Expected a unique tag like apk-v20261208.123.1; got %s.\n' "$REF_NAME"
+              exit 1
+            fi
+            git fetch origin main --no-tags
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              printf '::error::The tagged commit is not on main history; refusing to build or publish.\n'
+              exit 1
+            fi
           fi
 
   project-contracts:
     name: Repository contract checks
-    permissions:
-      contents: read
-    needs: validate-tag
+    needs: validate-request
     runs-on: ubuntu-latest
     steps:
-      - name: Check out tagged source
+      - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Run repository contract checks
         run: python3 -m unittest discover -s tests -v
 
   editmode-tests:
     name: Unity EditMode tests (independent of APK build)
-    permissions:
-      contents: read
-    needs: [validate-tag, project-contracts]
+    needs: [validate-request, project-contracts]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - name: Check out tagged source
+      - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Check required Unity account secrets
         shell: bash
@@ -72,6 +79,7 @@ jobs:
             exit 1
           fi
       - name: Run Unity EditMode tests with captured output
+        id: unity-tests
         shell: bash
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
@@ -90,6 +98,9 @@ jobs:
       - name: Add redacted Unity test diagnostics to job summary
         if: ${{ always() && steps.redact-test-logs.outcome == 'success' }}
         run: python3 scripts/write-unity-diagnostic-summary.py artifacts/unity-tests 'Unity EditMode diagnostics'
+      - name: Emit redacted Unity test diagnostic annotation
+        if: ${{ always() && steps.redact-test-logs.outcome == 'success' }}
+        run: python3 scripts/emit-unity-diagnostic-annotation.py artifacts/unity-tests 'Unity EditMode diagnostics'
       - name: Upload redacted Unity test results and logs
         if: ${{ always() && steps.redact-test-logs.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -101,13 +112,11 @@ jobs:
 
   android-apk:
     name: Build and validate APK (independent of EditMode outcome)
-    permissions:
-      contents: read
-    needs: [validate-tag, project-contracts]
+    needs: [validate-request, project-contracts]
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - name: Check out tagged source
+      - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Check required Unity account secrets
         shell: bash
@@ -124,25 +133,14 @@ jobs:
           fi
       - name: Prepare diagnostic and release asset directories
         run: mkdir -p artifacts/unity-build release-assets
-      - name: Build Android development APK
+      - name: Build Android development APK with captured output
         id: unity-build
-        uses: game-ci/unity-builder@eb1b9fba120c6e62c9fb7a7a81d6c107ce004c45 # v6.0.0
+        shell: bash
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
-        with:
-          projectPath: .
-          unityVersion: auto
-          cliVersion: v0.1.77
-          targetPlatform: Android
-          buildMethod: LanternsOfSaltwind.Editor.AndroidBuild.BuildDebug
-          buildName: LanternsOfSaltwind-debug
-          buildsPath: build
-          androidExportType: androidPackage
-          androidTargetSdkVersion: 36
-          customParameters: -logFile /github/workspace/artifacts/unity-build/unity-editor.log
-          containerRegistryImageVersion: '4'
+        run: bash scripts/run-unity-android-build.sh
       - name: Verify APK signature, package, and Android API levels
         shell: bash
         env:
@@ -180,7 +178,7 @@ jobs:
           UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
           BUILD_RESULT: ${{ steps.unity-build.outcome }}
         run: |
-          printf 'Unity builder outcome: %s\n' "${BUILD_RESULT:-not-started}" > artifacts/unity-build/build-outcome.txt
+          printf 'Unity build command outcome: %s\n' "${BUILD_RESULT:-not-started}" > artifacts/unity-build/build-outcome.txt
           python3 scripts/redact-unity-artifacts.py artifacts/unity-build
       - name: Add redacted Unity build diagnostics to job summary
         if: ${{ always() && steps.redact-build-logs.outcome == 'success' }}
@@ -206,8 +204,8 @@ jobs:
 
   publish-prerelease:
     name: Publish experimental prerelease after APK verification
-    needs: [validate-tag, project-contracts, editmode-tests, android-apk]
-    if: ${{ always() && needs.validate-tag.result == 'success' && needs.project-contracts.result == 'success' && needs.android-apk.result == 'success' && (needs.editmode-tests.result == 'success' || needs.editmode-tests.result == 'failure') }}
+    needs: [validate-request, project-contracts, editmode-tests, android-apk]
+    if: ${{ always() && needs.validate-request.result == 'success' && needs.project-contracts.result == 'success' && needs.android-apk.result == 'success' && (needs.editmode-tests.result == 'success' || needs.editmode-tests.result == 'failure') }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -217,11 +215,13 @@ jobs:
         with:
           name: verified-android-test-apk
           path: release-assets
-      - name: Recheck downloaded APK and publish prerelease
+      - name: Create a non-overwriting experimental Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TEST_RESULT: ${{ needs.editmode-tests.result }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -231,29 +231,53 @@ jobs:
           expected="$(cat "$checksum_file")"
           actual="$(sha256sum "$apk" | awk '{print $1}')"
           [[ "$expected" == "$actual" ]]
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            printf '::error::Release %s already exists; refusing to overwrite it.\n' "$GITHUB_REF_NAME"
+
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            tag="apk-v$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+            refs="$(gh api "repos/${GH_REPO}/git/matching-refs/tags/${tag}" --jq '.[].ref')"
+            if grep -Fxq "refs/tags/${tag}" <<<"$refs"; then
+              printf '::error::Tag %s already exists; refusing to overwrite it.\n' "$tag"
+              exit 1
+            fi
+          else
+            tag="$REF_NAME"
+          fi
+          if [[ ! "$tag" =~ ^apk-v[0-9]{8}\.[0-9]+\.[0-9]+$ ]]; then
+            printf '::error::Invalid release tag %s; refusing to publish.\n' "$tag"
             exit 1
           fi
+          if gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            printf '::error::Release %s already exists; refusing to overwrite it.\n' "$tag"
+            exit 1
+          fi
+
           if [[ "$TEST_RESULT" == success ]]; then
             test_note='Unity EditMode tests passed.'
           else
-            test_note="WARNING: Unity EditMode job result was ${TEST_RESULT}; tests are not claimed to have passed. This experimental APK is published only because the APK build, signature, and API validation succeeded independently."
+            test_note="WARNING: Unity EditMode tests failed (job result: ${TEST_RESULT}). The APK passed build, signature, package, and API validation independently; this is not a test-passing or production-ready release."
           fi
           notes="$RUNNER_TEMP/prerelease-notes.md"
           cat > "$notes" <<NOTES
-          **Experimental/test APK — sideload only.**
+          **Experimental/test APK — sideload only; not production-ready.**
 
-          Tag: ${GITHUB_REF_NAME}
+          Tag: ${tag}
           Unity EditMode result: ${TEST_RESULT}
           ${test_note}
 
           This is a Unity Development APK signed with Unity's default debug key. It is not Play Store-ready and is not guaranteed to upgrade over future builds. Minimum Android API 26; target API 36. Physical-device installation, compatibility, and performance have not been verified.
           NOTES
-          gh release create "$GITHUB_REF_NAME" \
+          gh release create "$tag" \
             release-assets/LanternsOfSaltwind-debug.apk \
             release-assets/LanternsOfSaltwind-debug.apk.sha256 \
             --target "$GITHUB_SHA" \
-            --title "Lanterns of Saltwind ${GITHUB_REF_NAME} — experimental Android test APK" \
+            --title "Lanterns of Saltwind ${tag} — experimental Android test APK" \
             --prerelease \
             --notes-file "$notes"
+          asset_url="https://github.com/${GH_REPO}/releases/download/${tag}/LanternsOfSaltwind-debug.apk"
+          {
+            printf '### Experimental Android APK published\n\n'
+            printf 'Version: `%s`\n\n' "$tag"
+            printf '[Download APK](%s)\n\n' "$asset_url"
+            printf 'Unity EditMode tests: `%s`\n\n' "$TEST_RESULT"
+            printf 'SHA-256: `%s`\n' "$actual"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,150 +1,19 @@
-name: Android debug APK
+name: Android project checks
 
 on:
   push:
     branches: [main]
-  workflow_dispatch:
+  pull_request:
 
 permissions:
   contents: read
-
-concurrency:
-  group: android-apk-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
   project-contracts:
     name: Repository contract checks
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Run repository contract checks
         run: python3 -m unittest discover -s tests -v
-
-  # Pinned GameCI CLI v0.1.77 uses account credentials; UNITY_LICENSE is not required.
-  editmode-tests:
-    name: Unity EditMode tests
-    needs: project-contracts
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - name: Check out source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Check required Unity account secrets
-        shell: bash
-        env:
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        run: |
-          missing=()
-          [[ -n "${UNITY_EMAIL:-}" ]] || missing+=(UNITY_EMAIL)
-          [[ -n "${UNITY_PASSWORD:-}" ]] || missing+=(UNITY_PASSWORD)
-          if (( ${#missing[@]} > 0 )); then
-            printf '::error::Missing required GitHub Actions secret name(s): %s. Add them under Settings > Secrets and variables > Actions, then rerun this workflow.\n' "${missing[*]}"
-            exit 1
-          fi
-      - name: Run Unity EditMode tests with captured output
-        shell: bash
-        env:
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
-        run: bash scripts/run-unity-editmode-tests.sh
-      - name: Redact Unity test diagnostics
-        id: redact-test-logs
-        if: always()
-        shell: bash
-        env:
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
-        run: python3 scripts/redact-unity-artifacts.py artifacts/unity-tests
-      - name: Add redacted Unity test diagnostics to job summary
-        if: ${{ always() && steps.redact-test-logs.outcome == 'success' }}
-        run: python3 scripts/write-unity-diagnostic-summary.py artifacts/unity-tests 'Unity EditMode diagnostics'
-      - name: Upload redacted Unity test results and logs
-        if: ${{ always() && steps.redact-test-logs.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: unity-editmode-test-results-and-logs
-          path: artifacts/unity-tests/
-          if-no-files-found: warn
-          retention-days: 14
-
-  android-apk:
-    name: Build Android APK independently of EditMode outcome
-    needs: project-contracts
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - name: Check out source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Check required Unity account secrets
-        shell: bash
-        env:
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        run: |
-          missing=()
-          [[ -n "${UNITY_EMAIL:-}" ]] || missing+=(UNITY_EMAIL)
-          [[ -n "${UNITY_PASSWORD:-}" ]] || missing+=(UNITY_PASSWORD)
-          if (( ${#missing[@]} > 0 )); then
-            printf '::error::Missing required GitHub Actions secret name(s): %s. Add them under Settings > Secrets and variables > Actions, then rerun this workflow.\n' "${missing[*]}"
-            exit 1
-          fi
-      - name: Prepare diagnostic log directory
-        run: mkdir -p artifacts/unity-build
-      - name: Build Android development APK
-        id: unity-build
-        uses: game-ci/unity-builder@eb1b9fba120c6e62c9fb7a7a81d6c107ce004c45 # v6.0.0
-        env:
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
-        with:
-          projectPath: .
-          unityVersion: auto
-          cliVersion: v0.1.77
-          targetPlatform: Android
-          buildMethod: LanternsOfSaltwind.Editor.AndroidBuild.BuildDebug
-          buildName: LanternsOfSaltwind-debug
-          buildsPath: build
-          androidExportType: androidPackage
-          androidTargetSdkVersion: 36
-          customParameters: -logFile /github/workspace/artifacts/unity-build/unity-editor.log
-          containerRegistryImageVersion: '4'
-      - name: Record outcome and redact Unity build diagnostics
-        id: redact-build-logs
-        if: always()
-        shell: bash
-        env:
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
-          BUILD_RESULT: ${{ steps.unity-build.outcome }}
-        run: |
-          printf 'Unity builder outcome: %s\n' "${BUILD_RESULT:-not-started}" > artifacts/unity-build/build-outcome.txt
-          python3 scripts/redact-unity-artifacts.py artifacts/unity-build
-      - name: Add redacted Unity build diagnostics to job summary
-        if: ${{ always() && steps.redact-build-logs.outcome == 'success' }}
-        run: python3 scripts/write-unity-diagnostic-summary.py artifacts/unity-build 'Unity Android build diagnostics'
-      - name: Emit redacted Unity build diagnostic annotation
-        if: ${{ always() && steps.redact-build-logs.outcome == 'success' }}
-        run: python3 scripts/emit-unity-diagnostic-annotation.py artifacts/unity-build 'Unity Android build diagnostics'
-      - name: Upload redacted Unity build diagnostics
-        if: ${{ always() && steps.redact-build-logs.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: unity-android-build-diagnostics
-          path: artifacts/unity-build/
-          if-no-files-found: warn
-          retention-days: 14
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: LanternsOfSaltwind-Android-debug-APK
-          path: build/Android/LanternsOfSaltwind-debug.apk
-          if-no-files-found: error
-          retention-days: 14
