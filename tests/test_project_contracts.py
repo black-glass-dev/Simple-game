@@ -1,4 +1,3 @@
-import base64
 import importlib.util
 import json
 import os
@@ -130,6 +129,7 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("run: bash scripts/run-unity-android-build.sh", workflow)
         self.assertIn("run-unity-editmode-tests.sh", workflow)
         self.assertIn("collect-android-build-logs.py", workflow)
+        self.assertIn('"$HOME"', workflow)
         self.assertLess(
             workflow.index("Collect Unity and Gradle text logs for redaction"),
             workflow.index("Record outcome and redact Unity build diagnostics"),
@@ -157,6 +157,9 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("tee -a \"$raw_log\"", runner)
         self.assertIn("redact-unity-artifacts.py", runner)
         self.assertIn("containerRegistryImageVersion=4", runner)
+        self.assertIn('--customParameters="-logFile /github/workspace/artifacts/unity-build/unity-editor.log"', runner)
+        self.assertIn('--streamUnityLogPaths="${project_root}/artifacts/unity-build/unity-editor.log"', runner)
+        self.assertNotIn("--customParameters=-logFile\\\\", runner)
         self.assertIn("--dockerEnv=UNITY_LICENSING_CLIENT_PATH=/github/workspace/scripts/unity-licensing-client-wrapper.sh", runner)
         self.assertTrue((ROOT / "scripts/run-unity-android-build.sh").stat().st_mode & 0o111)
         self.assertTrue((ROOT / "scripts/unity-licensing-client-wrapper.sh").stat().st_mode & 0o111)
@@ -169,12 +172,30 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("MAX_LOG_LINES", summary)
         self.assertIn("GITHUB_STEP_SUMMARY", summary)
         annotation = (ROOT / "scripts/emit-unity-diagnostic-annotation.py").read_text()
-        self.assertIn("UNITY_DIAGNOSTIC_B64", annotation)
+        self.assertIn("::notice title=", annotation)
+        self.assertIn("escape_command_data", annotation)
         self.assertIn("MAX_DIAGNOSTIC_BYTES", annotation)
         self.assertIn("HEAD_LOG_LINES", annotation)
         self.assertIn("TAIL_LOG_LINES", annotation)
         self.assertIn("failure_indexes", annotation)
         self.assertIn("selected.update", annotation)
+
+    def test_android_build_report_logs_failure_summary_steps_and_messages(self):
+        build = (ROOT / "Assets/Editor/AndroidBuild.cs").read_text()
+        for marker in (
+            "BuildReport failed",
+            "summary.result",
+            "summary.totalErrors",
+            "summary.totalWarnings",
+            "report.steps",
+            "LogType.Error",
+            "Failing build step",
+            "Step error/exception",
+            "BuildPipeline.BuildPlayer threw an exception",
+        ):
+            self.assertIn(marker, build)
+        self.assertIn("LogFailedBuildReport(report);", build)
+        self.assertLess(build.index("LogFailedBuildReport(report);"), build.index("throw new BuildFailedException(\n                    \"Android debug APK build failed"))
 
     def test_unity_licensing_wrapper_protects_leading_at_credential_arguments(self):
         wrapper = ROOT / "scripts/unity-licensing-client-wrapper.sh"
@@ -250,7 +271,10 @@ class ProjectContractTests(unittest.TestCase):
             excerpt = module.diagnostic_text(root)
         self.assertIn("FAILURE: Gradle task assembleDebug failed", excerpt)
         self.assertLessEqual(len(excerpt.encode("utf-8")), module.MAX_DIAGNOSTIC_BYTES + 100)
-        self.assertLess(len(base64.b64encode(excerpt.encode("utf-8"))), 3600)
+        escaped = module.escape_command_data(excerpt)
+        self.assertIn("FAILURE: Gradle task assembleDebug failed", escaped)
+        self.assertIn("%0A", escaped)
+        self.assertNotIn("UNITY_DIAGNOSTIC_B64", escaped)
 
     def test_gradle_failure_extractor_keeps_task_what_went_wrong_and_unity_errors(self):
         script = ROOT / "scripts/unity_build_failure_diagnostics.py"
@@ -295,7 +319,17 @@ class ProjectContractTests(unittest.TestCase):
                 "> Android resource linking failed.\n"
             )
             (root / "build-outcome.txt").write_text("Unity build command outcome: failure")
+            manifest = root / "external-build-logs/collection-manifest.json"
+            manifest.parent.mkdir()
+            manifest.write_text(json.dumps({
+                "found_categories": ["editor-log", "bee-backend"],
+                "missing_categories": ["services-config"],
+                "copied_files": ["Editor.log"],
+                "copied_bytes": 140,
+            }))
             summary = module.summarize(root, "Unity Android diagnostics")
+        self.assertIn("Found: editor-log, bee-backend", summary)
+        self.assertIn("Missing: services-config", summary)
         self.assertIn("### Extracted Unity/Gradle failure block (redacted)", summary)
         self.assertIn("Execution failed for task ':app:processDebugResources'", summary)
         self.assertLess(summary.index("* What went wrong:"), summary.index("Redacted log tail"))
@@ -306,18 +340,35 @@ class ProjectContractTests(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            source = root / "Temp/gradleOut"
-            source.mkdir(parents=True)
-            (source / "gradle-build.log").write_text("failure block")
-            (source / "gradle-report.txt").write_text("What went wrong")
-            (source / "app.apk").write_bytes(b"not a log")
+            root = Path(temporary) / "project"
+            home = Path(temporary) / "home"
+            (root / "Library/Bee").mkdir(parents=True)
+            (root / "Temp/gradleOut").mkdir(parents=True)
+            (root / "artifacts/unity-build").mkdir(parents=True)
+            (home / ".config/unity3d").mkdir(parents=True)
+            config = home / ".game-ci/assets/hash/unity-config/services-config.json"
+            config.parent.mkdir(parents=True)
+            config.write_text('{"licenseServerUrl":"https://private-endpoint.invalid"}')
+            (home / ".config/unity3d/Editor.log").write_text("UnityException: player build failed")
+            (root / "Library/Bee/bee_backend.log").write_text("Bee task failure")
+            (root / "Temp/gradleOut/gradle-build.log").write_text("failure block")
+            (root / "Temp/gradleOut/gradle-report.txt").write_text("What went wrong")
+            (root / "Temp/gradleOut/app.apk").write_bytes(b"not a log")
             destination = root / "artifacts/unity-build/external-build-logs"
-            copied = module.collect(root, destination)
-            self.assertEqual(copied, 2)
-            self.assertTrue((destination / "Temp/gradleOut/gradle-build.log").is_file())
-            self.assertTrue((destination / "Temp/gradleOut/gradle-report.txt").is_file())
-            self.assertFalse((destination / "Temp/gradleOut/app.apk").exists())
+            manifest = module.collect(root, destination, home)
+            self.assertEqual(
+                set(manifest["found_categories"]),
+                {"editor-log", "services-config", "bee-backend", "gradle-logs"},
+            )
+            self.assertEqual(manifest["missing_categories"], [])
+            self.assertTrue((destination / "container-home/Editor.log").is_file())
+            self.assertTrue((destination / "project/Library/Bee/bee_backend.log").is_file())
+            self.assertTrue((destination / "project/Temp/gradleOut/gradle-build.log").is_file())
+            self.assertTrue((destination / "project/Temp/gradleOut/gradle-report.txt").is_file())
+            self.assertFalse((destination / "project/Temp/gradleOut/app.apk").exists())
+            self.assertFalse(any(b"private-endpoint" in file.read_bytes() for file in destination.rglob("*.*")))
+            note = destination / "container-paths/services-config.presence.txt"
+            self.assertIn("Contents intentionally withheld", note.read_text())
 
     def test_story_portrait_has_original_faces_and_lightweight_idle_motion(self):
         ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()
