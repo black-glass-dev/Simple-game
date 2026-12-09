@@ -7,6 +7,14 @@ readonly verify_log="artifacts/unity-build/apk-verification.log"
 mkdir -p "$(dirname "$verify_log")"
 : > "$verify_log"
 
+on_exit() {
+  local status=$?
+  if (( status != 0 )); then
+    printf '[ERROR] verify-android-apk.sh exited with status %s (source line %s).\n' "$status" "${BASH_LINENO[0]:-unknown}" >> "$verify_log" || true
+  fi
+}
+trap on_exit EXIT
+
 if [[ ! -s "$APK_PATH" ]]; then
   printf '[ERROR] APK is missing or empty at %s\n' "$APK_PATH" >> "$verify_log"
   printf 'APK verification failed: expected non-empty %s; see redacted job summary.\n' "$APK_PATH"
@@ -97,6 +105,22 @@ if (( status != 0 )); then
 fi
 
 printf '\nAPK signature, package, minSdk 26, and targetSdk 36 checks passed.\n' >> "$verify_log"
-sha256sum "$APK_PATH" | awk '{print $1}' > "$APK_PATH.sha256"
-cp "$APK_PATH" "$APK_PATH.sha256" release-assets/
+if ! checksum_line="$(sha256sum "$APK_PATH" 2>&1)"; then
+  printf '[ERROR] sha256sum failed for %s: %s\n' "$APK_PATH" "$checksum_line" >> "$verify_log"
+  printf 'APK checksum generation failed; see the redacted job summary.\n'
+  exit 1
+fi
+checksum="${checksum_line%% *}"
+if ! printf '%s\n' "$checksum" > "$APK_PATH.sha256"; then
+  printf '[ERROR] Could not write checksum file %s.sha256.\n' "$APK_PATH" >> "$verify_log"
+  printf 'APK checksum file could not be written; see the redacted job summary.\n'
+  exit 1
+fi
+if ! copy_output="$(cp "$APK_PATH" "$APK_PATH.sha256" release-assets/ 2>&1)"; then
+  printf '[ERROR] Could not stage the verified APK and checksum under release-assets/: %s\n' "$copy_output" >> "$verify_log"
+  printf 'Verified APK staging failed; see the redacted job summary.\n'
+  exit 1
+fi
+printf '[host] sha256sum completed: %s\n' "$checksum_line" >> "$verify_log"
+printf 'APK signature, package, API checks, and checksum staging passed.\n' >> "$verify_log"
 printf 'APK signature, package, and API checks passed.\n'
