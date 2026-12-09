@@ -172,6 +172,9 @@ jobs:
           VERIFY_APK
           sha256sum "$APK_PATH" | awk '{print $1}' > "$APK_PATH.sha256"
           cp "$APK_PATH" "$APK_PATH.sha256" release-assets/
+      - name: Collect Unity and Gradle text logs for redaction
+        if: always()
+        run: python3 scripts/collect-android-build-logs.py "$GITHUB_WORKSPACE" artifacts/unity-build/external-build-logs
       - name: Record outcome and redact Unity build diagnostics
         id: redact-build-logs
         if: always()

@@ -7,6 +7,9 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from unity_build_failure_diagnostics import failure_report
+
 MAX_LOG_LINES = 100
 MAX_TEST_FAILURES = 20
 MAX_SUMMARY_CHARS = 14_000
@@ -17,6 +20,18 @@ def summarize(root: Path, heading: str) -> str:
     outcome = root / "build-outcome.txt"
     if outcome.is_file():
         parts.extend([outcome.read_text(encoding="utf-8", errors="replace").strip(), ""])
+
+    extracted = failure_report(root, max_chars=7_000)
+    if not extracted.startswith("No specific Unity Editor or Gradle failure block"):
+        parts.extend([
+            "### Extracted Unity/Gradle failure block (redacted)",
+            "```text",
+            extracted,
+            "```",
+            "",
+        ])
+    else:
+        parts.extend(["### Failure-block extraction", extracted, ""])
 
     failures: list[str] = []
     for xml_path in sorted(root.rglob("*.xml")):
