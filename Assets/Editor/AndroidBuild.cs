@@ -49,7 +49,10 @@ namespace LanternsOfSaltwind.Editor
             }
 
             if (report == null)
+            {
+                Debug.LogError("[AndroidBuild] BuildPipeline.BuildPlayer returned a null BuildReport; no APK success can be reported.");
                 throw new BuildFailedException("Android debug APK build returned no BuildReport.");
+            }
 
             if (report.summary.result != BuildResult.Succeeded)
             {
@@ -58,7 +61,21 @@ namespace LanternsOfSaltwind.Editor
                     "Android debug APK build failed with result " + report.summary.result + ". See [AndroidBuild] diagnostics above.");
             }
 
-            Debug.Log("Saltwind Android debug APK built at " + output + " (development build, no release keystore configured).");
+            if (!File.Exists(output))
+            {
+                Debug.LogError("[AndroidBuild] BuildReport succeeded, but the expected APK is missing: " + Path.GetFullPath(output));
+                throw new BuildFailedException("Android build returned success but did not produce the expected APK: " + output);
+            }
+
+            FileInfo apk = new FileInfo(output);
+            if (apk.Length <= 0)
+            {
+                Debug.LogError("[AndroidBuild] BuildReport succeeded, but the expected APK is empty: " + Path.GetFullPath(output));
+                throw new BuildFailedException("Android build produced an empty APK: " + output);
+            }
+
+            Debug.Log("Saltwind Android debug APK built at " + output + " (" + apk.Length + " bytes; development build, no release keystore configured).");
+            Console.WriteLine("Build succeeded!");
         }
 
         private static bool IsFailureMessage(LogType type)

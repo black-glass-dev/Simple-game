@@ -180,6 +180,22 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("failure_indexes", annotation)
         self.assertIn("selected.update", annotation)
 
+    def test_android_build_success_marker_requires_success_report_and_nonempty_apk(self):
+        build = (ROOT / "Assets/Editor/AndroidBuild.cs").read_text()
+        method = build.split("public static void BuildDebug()", 1)[1].split("private static bool IsFailureMessage", 1)[0]
+        marker = 'Console.WriteLine("Build succeeded!");'
+        self.assertEqual(build.count(marker), 1)
+        self.assertIn('const string output = "build/Android/LanternsOfSaltwind-debug.apk";', method)
+        self.assertIn("if (report == null)", method)
+        self.assertIn("report.summary.result != BuildResult.Succeeded", method)
+        self.assertIn("if (!File.Exists(output))", method)
+        self.assertIn("if (apk.Length <= 0)", method)
+        self.assertLess(method.index("if (report == null)"), method.index(marker))
+        self.assertLess(method.index("report.summary.result != BuildResult.Succeeded"), method.index(marker))
+        self.assertLess(method.index("if (!File.Exists(output))"), method.index(marker))
+        self.assertLess(method.index("if (apk.Length <= 0)"), method.index(marker))
+        self.assertNotIn("Build succeeded!", (ROOT / "scripts/run-unity-editmode-tests.sh").read_text())
+
     def test_android_build_report_logs_failure_summary_steps_and_messages(self):
         build = (ROOT / "Assets/Editor/AndroidBuild.cs").read_text()
         for marker in (
