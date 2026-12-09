@@ -2,7 +2,7 @@
 """Emit a compact, redacted Unity/Gradle failure block as a check annotation."""
 from __future__ import annotations
 
-import base64
+import json
 import re
 import sys
 from pathlib import Path
@@ -49,8 +49,22 @@ def log_excerpt(lines: list[str]) -> list[str]:
 
 
 def diagnostic_text(root: Path) -> str:
-    """Return failure blocks first, plus the command outcome, within annotation limits."""
-    sections = [failure_report(root, max_chars=MAX_DIAGNOSTIC_BYTES - 300)]
+    """Return failure blocks first, plus collection status and outcome, within annotation limits."""
+    sections: list[str] = []
+    for manifest_path in sorted(root.rglob("collection-manifest.json")):
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        sections.append(
+            "Container log collection: found="
+            + (", ".join(manifest.get("found_categories", [])) or "none")
+            + "; missing="
+            + (", ".join(manifest.get("missing_categories", [])) or "none")
+            + ". services-config contents withheld."
+        )
+        break
+    sections.append(failure_report(root, max_chars=MAX_DIAGNOSTIC_BYTES - 600))
     outcome = root / "build-outcome.txt"
     if outcome.is_file():
         try:
@@ -64,8 +78,16 @@ def diagnostic_text(root: Path) -> str:
     return encoded.decode("utf-8", errors="ignore")
 
 
+def escape_property(value: str) -> str:
+    return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
+
+
+def escape_command_data(value: str) -> str:
+    return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         raise SystemExit("usage: emit-unity-diagnostic-annotation.py DIRECTORY HEADING")
-    payload = base64.b64encode(diagnostic_text(Path(sys.argv[1])).encode("utf-8")).decode("ascii")
-    print(f"::notice title={sys.argv[2]}::UNITY_DIAGNOSTIC_B64={payload}")
+    message = diagnostic_text(Path(sys.argv[1]))
+    print(f"::notice title={escape_property(sys.argv[2])}::{escape_command_data(message)}")

@@ -2,6 +2,7 @@
 """Append a compact, already-redacted Unity diagnostic excerpt to the Actions job summary."""
 from __future__ import annotations
 
+import json
 import os
 import sys
 import xml.etree.ElementTree as ET
@@ -20,6 +21,25 @@ def summarize(root: Path, heading: str) -> str:
     outcome = root / "build-outcome.txt"
     if outcome.is_file():
         parts.extend([outcome.read_text(encoding="utf-8", errors="replace").strip(), ""])
+
+    manifests = sorted(root.rglob("collection-manifest.json"))
+    for manifest_path in manifests:
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        found = ", ".join(manifest.get("found_categories", [])) or "none"
+        missing = ", ".join(manifest.get("missing_categories", [])) or "none"
+        parts.extend([
+            "### Container log collection status",
+            f"Found: {found}",
+            f"Missing: {missing}",
+            f"Copied bounded text logs: {len(manifest.get('copied_files', []))} "
+            f"({manifest.get('copied_bytes', 0)} bytes).",
+            "The GameCI services-config contents are intentionally withheld.",
+            "",
+        ])
+        break
 
     extracted = failure_report(root, max_chars=7_000)
     if not extracted.startswith("No specific Unity Editor or Gradle failure block"):

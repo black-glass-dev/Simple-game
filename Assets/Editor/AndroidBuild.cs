@@ -10,6 +10,10 @@ namespace LanternsOfSaltwind.Editor
 {
     public static class AndroidBuild
     {
+        private const int MaxLoggedFailingSteps = 40;
+        private const int MaxMessagesPerStep = 20;
+        private const int MaxMessageCharacters = 1200;
+
         public static void BuildDebug()
         {
             ProjectSetup.ApplyPlayerSettings();
@@ -32,10 +36,105 @@ namespace LanternsOfSaltwind.Editor
                 target = BuildTarget.Android,
                 options = BuildOptions.Development | BuildOptions.AllowDebugging
             };
-            BuildReport report = BuildPipeline.BuildPlayer(options);
+
+            BuildReport report;
+            try
+            {
+                report = BuildPipeline.BuildPlayer(options);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError("[AndroidBuild] BuildPipeline.BuildPlayer threw an exception:\n" + exception);
+                throw;
+            }
+
+            if (report == null)
+                throw new BuildFailedException("Android debug APK build returned no BuildReport.");
+
             if (report.summary.result != BuildResult.Succeeded)
-                throw new BuildFailedException("Android debug APK build failed with result " + report.summary.result + ".");
+            {
+                LogFailedBuildReport(report);
+                throw new BuildFailedException(
+                    "Android debug APK build failed with result " + report.summary.result + ". See [AndroidBuild] diagnostics above.");
+            }
+
             Debug.Log("Saltwind Android debug APK built at " + output + " (development build, no release keystore configured).");
+        }
+
+        private static bool IsFailureMessage(LogType type)
+        {
+            return type == LogType.Error || type == LogType.Exception;
+        }
+
+        private static void LogFailedBuildReport(BuildReport report)
+        {
+            BuildSummary summary = report.summary;
+            Debug.LogError(
+                "[AndroidBuild] BuildReport failed: result=" + summary.result +
+                ", totalErrors=" + summary.totalErrors +
+                ", totalWarnings=" + summary.totalWarnings + ".");
+
+            BuildStep[] steps = report.steps;
+            if (steps == null || steps.Length == 0)
+            {
+                Debug.LogError("[AndroidBuild] BuildReport contains no build steps.");
+                return;
+            }
+
+            int failingSteps = 0;
+            int omittedSteps = 0;
+            for (int i = 0; i < steps.Length; i++)
+            {
+                BuildStep step = steps[i];
+                BuildStepMessage[] messages = step.messages;
+                int errorCount = 0;
+                if (messages != null)
+                {
+                    for (int j = 0; j < messages.Length; j++)
+                        if (IsFailureMessage(messages[j].type))
+                            errorCount++;
+                }
+
+                if (errorCount == 0)
+                    continue;
+                if (failingSteps >= MaxLoggedFailingSteps)
+                {
+                    omittedSteps++;
+                    continue;
+                }
+
+                failingSteps++;
+                Debug.LogError(
+                    "[AndroidBuild] Failing build step " + failingSteps + ": " + step.name +
+                    " (depth=" + step.depth + ", errors=" + errorCount + ").");
+
+                int loggedMessages = 0;
+                for (int j = 0; messages != null && j < messages.Length; j++)
+                {
+                    BuildStepMessage message = messages[j];
+                    if (!IsFailureMessage(message.type))
+                        continue;
+                    if (loggedMessages >= MaxMessagesPerStep)
+                    {
+                        Debug.LogError("[AndroidBuild] Additional error messages for this step omitted.");
+                        break;
+                    }
+
+                    string content = message.content ?? string.Empty;
+                    if (content.Length > MaxMessageCharacters)
+                        content = content.Substring(0, MaxMessageCharacters) + " …[message clipped]";
+                    Debug.LogError("[AndroidBuild] Step error/exception: " + content);
+                    loggedMessages++;
+                }
+            }
+
+            if (failingSteps == 0)
+            {
+                Debug.LogError(
+                    "[AndroidBuild] Unity reported a failed BuildReport but exposed no error-typed BuildStep messages.");
+            }
+            if (omittedSteps > 0)
+                Debug.LogError("[AndroidBuild] Omitted " + omittedSteps + " additional failing build step(s) due to diagnostic limits.");
         }
     }
 }

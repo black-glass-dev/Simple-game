@@ -81,9 +81,9 @@ set +e
   --collectUnityLogs \
   --unityLogsOutputDir=artifacts/unity-build/unity-internal \
   --streamUnityLogs \
-  --streamUnityLogPaths=artifacts/unity-build/unity-editor.log \
+  --streamUnityLogPaths="${project_root}/artifacts/unity-build/unity-editor.log" \
   --dockerEnv=UNITY_LICENSING_CLIENT_PATH=/github/workspace/scripts/unity-licensing-client-wrapper.sh \
-  --customParameters=-logFile\ /github/workspace/artifacts/unity-build/unity-editor.log \
+  --customParameters="-logFile /github/workspace/artifacts/unity-build/unity-editor.log" \
   --containerRegistryImageVersion=4 2>&1 | tee -a "$raw_log" >/dev/null
 status=${PIPESTATUS[0]}
 set -e
