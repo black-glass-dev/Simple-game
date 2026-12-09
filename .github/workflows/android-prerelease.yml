@@ -219,7 +219,9 @@ jobs:
           apk='release-assets/LanternsOfSaltwind-debug.apk'
           checksum_file="$apk.sha256"
           test -s "$apk"
-          expected="$(cat "$checksum_file")"
+          test -s "$checksum_file"
+          (cd release-assets && sha256sum --check "$(basename "$checksum_file")")
+          expected="$(awk 'NR == 1 { print $1 }' "$checksum_file")"
           actual="$(sha256sum "$apk" | awk '{print $1}')"
           [[ "$expected" == "$actual" ]]
 
