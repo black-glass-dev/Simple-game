@@ -129,6 +129,13 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("UNITY_PASSWORD", workflow)
         self.assertIn("run: bash scripts/run-unity-android-build.sh", workflow)
         self.assertIn("run-unity-editmode-tests.sh", workflow)
+        self.assertIn("collect-android-build-logs.py", workflow)
+        self.assertLess(
+            workflow.index("Collect Unity and Gradle text logs for redaction"),
+            workflow.index("Record outcome and redact Unity build diagnostics"),
+        )
+        self.assertIn("Extracted Unity/Gradle failure block (redacted)", (ROOT / "scripts/write-unity-diagnostic-summary.py").read_text())
+        self.assertIn("What went wrong", (ROOT / "scripts/unity_build_failure_diagnostics.py").read_text())
         self.assertIn("sudo -n chown -R", workflow)
         test_runner = (ROOT / "scripts/run-unity-editmode-tests.sh").read_text()
         self.assertNotIn("noCoverageEnabled", test_runner)
@@ -244,6 +251,73 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("FAILURE: Gradle task assembleDebug failed", excerpt)
         self.assertLessEqual(len(excerpt.encode("utf-8")), module.MAX_DIAGNOSTIC_BYTES + 100)
         self.assertLess(len(base64.b64encode(excerpt.encode("utf-8"))), 3600)
+
+    def test_gradle_failure_extractor_keeps_task_what_went_wrong_and_unity_errors(self):
+        script = ROOT / "scripts/unity_build_failure_diagnostics.py"
+        spec = importlib.util.spec_from_file_location("unity_failure_diagnostics", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "gradle.log").write_text(
+                "> Task :launcher:processReleaseResources FAILED\n\n"
+                "FAILURE: Build failed with an exception.\n\n"
+                "* What went wrong:\n"
+                "Execution failed for task ':launcher:processReleaseResources'.\n"
+                "> Android resource linking failed.\n"
+                "* Try:\n--stacktrace\n"
+                "Errors from xkbcomp are not fatal to the X server\n"
+                "ULF license return error: cleanup file missing\n"
+            )
+            (root / "unity-editor.log").write_text(
+                "UnityException: Android player build failed at post-processing.\n"
+                "  at UnityEditor.BuildPipeline.BuildPlayer(...)\n"
+            )
+            report = module.failure_report(root, max_chars=7000)
+        self.assertIn(":launcher:processReleaseResources", report)
+        self.assertIn("* What went wrong:", report)
+        self.assertIn("Android resource linking failed", report)
+        self.assertIn("UnityException: Android player build failed", report)
+        self.assertNotIn("xkbcomp", report.lower())
+        self.assertNotIn("ULF license return", report)
+
+    def test_build_summary_places_redacted_failure_block_before_generic_log_tail(self):
+        script = ROOT / "scripts/write-unity-diagnostic-summary.py"
+        spec = importlib.util.spec_from_file_location("unity_summary", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "gradle.log").write_text(
+                "FAILURE: Build failed with an exception.\n\n"
+                "* What went wrong:\n"
+                "Execution failed for task ':app:processDebugResources'.\n"
+                "> Android resource linking failed.\n"
+            )
+            (root / "build-outcome.txt").write_text("Unity build command outcome: failure")
+            summary = module.summarize(root, "Unity Android diagnostics")
+        self.assertIn("### Extracted Unity/Gradle failure block (redacted)", summary)
+        self.assertIn("Execution failed for task ':app:processDebugResources'", summary)
+        self.assertLess(summary.index("* What went wrong:"), summary.index("Redacted log tail"))
+
+    def test_gradle_log_collector_copies_only_bounded_text_logs(self):
+        script = ROOT / "scripts/collect-android-build-logs.py"
+        spec = importlib.util.spec_from_file_location("collect_android_build_logs", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "Temp/gradleOut"
+            source.mkdir(parents=True)
+            (source / "gradle-build.log").write_text("failure block")
+            (source / "gradle-report.txt").write_text("What went wrong")
+            (source / "app.apk").write_bytes(b"not a log")
+            destination = root / "artifacts/unity-build/external-build-logs"
+            copied = module.collect(root, destination)
+            self.assertEqual(copied, 2)
+            self.assertTrue((destination / "Temp/gradleOut/gradle-build.log").is_file())
+            self.assertTrue((destination / "Temp/gradleOut/gradle-report.txt").is_file())
+            self.assertFalse((destination / "Temp/gradleOut/app.apk").exists())
 
     def test_story_portrait_has_original_faces_and_lightweight_idle_motion(self):
         ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()
