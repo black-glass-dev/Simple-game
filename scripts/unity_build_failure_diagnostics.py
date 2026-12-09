@@ -13,9 +13,10 @@ WHAT_WENT_WRONG = re.compile(r"(?i)^\s*\* What went wrong:")
 GRADLE_TASK = re.compile(r"(?i)(?:Execution failed for task|> Task .*(?:FAILED|failed))")
 GRADLE_HEADING = re.compile(r"^\s*\* (?:Try|Exception is|Get more help):")
 APK_VERIFY_ERROR = re.compile(
-    r"(?i)(?:^\s*\[ERROR\]|APK verification failed|apksigner verify failed|"
+    r"(?:^\s*\[ERROR\]|APK verification failed|apksigner verify failed|"
     r"aapt (?:could not|dump .* failed)|Expected (?:minSdk|targetSdk|package)|"
-    r"APK is missing or empty)"
+    r"APK is missing or empty)",
+    re.IGNORECASE | re.MULTILINE,
 )
 UNITY_ERROR = re.compile(
     r"(?i)(?:error CS\d+|^\s*\[ERROR\]|\b(?:UnityException|BuildFailedException|"

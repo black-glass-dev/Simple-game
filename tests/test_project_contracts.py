@@ -207,7 +207,7 @@ class ProjectContractTests(unittest.TestCase):
             fake_bin = root / "bin"
             fake_bin.mkdir()
             docker = fake_bin / "docker"
-            docker.write_text("#!/usr/bin/env bash\nprintf '%s\n' '[ERROR] apksigner verify failed: fixture cause'\nexit 17\n")
+            docker.write_text("#!/usr/bin/env bash\nprintf '%s\n' 'Docker verification container started' '[ERROR] apksigner verify failed: fixture cause'\nexit 17\n")
             docker.chmod(0o755)
             apk = root / "build/Android/test.apk"
             apk.parent.mkdir(parents=True)
