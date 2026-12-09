@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import json
 import os
@@ -199,6 +200,37 @@ class ProjectContractTests(unittest.TestCase):
         self.assertLess(method.index("if (!File.Exists(output))"), method.index(marker))
         self.assertLess(method.index("if (apk.Length <= 0)"), method.index(marker))
         self.assertNotIn("Build succeeded!", (ROOT / "scripts/run-unity-editmode-tests.sh").read_text())
+
+    def test_apk_verifier_stages_checksum_in_release_assets(self):
+        verifier = ROOT / "scripts/verify-android-apk.sh"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            docker = fake_bin / "docker"
+            docker.write_text("#!/usr/bin/env bash\nprintf '%s\n' 'APK container checks passed'\n")
+            docker.chmod(0o755)
+            apk = root / "build/Android/test.apk"
+            apk.parent.mkdir(parents=True)
+            apk.write_bytes(b"verified APK fixture")
+            env = os.environ.copy()
+            env.update({
+                "APK_PATH": "build/Android/test.apk",
+                "GITHUB_WORKSPACE": str(root),
+                "PATH": str(fake_bin) + os.pathsep + env["PATH"],
+            })
+            result = subprocess.run(
+                ["bash", str(verifier)], cwd=root, env=env, capture_output=True, text=True
+            )
+            release_apk = root / "release-assets/LanternsOfSaltwind-debug.apk"
+            checksum_file = root / "release-assets/LanternsOfSaltwind-debug.apk.sha256"
+            expected_hash = hashlib.sha256(apk.read_bytes()).hexdigest()
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertEqual(release_apk.read_bytes(), apk.read_bytes())
+            self.assertEqual(
+                checksum_file.read_text(),
+                f"{expected_hash}  LanternsOfSaltwind-debug.apk\n",
+            )
 
     def test_apk_verifier_captures_and_retains_exact_tool_failure(self):
         verifier = ROOT / "scripts/verify-android-apk.sh"

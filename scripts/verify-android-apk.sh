@@ -4,6 +4,8 @@ set -Eeuo pipefail
 
 : "${APK_PATH:?APK_PATH must name the APK relative to the workspace}"
 readonly verify_log="artifacts/unity-build/apk-verification.log"
+readonly release_apk="release-assets/LanternsOfSaltwind-debug.apk"
+readonly checksum_file="${release_apk}.sha256"
 mkdir -p "$(dirname "$verify_log")"
 : > "$verify_log"
 
@@ -111,14 +113,19 @@ if ! checksum_line="$(sha256sum "$APK_PATH" 2>&1)"; then
   exit 1
 fi
 checksum="${checksum_line%% *}"
-if ! printf '%s\n' "$checksum" > "$APK_PATH.sha256"; then
-  printf '[ERROR] Could not write checksum file %s.sha256.\n' "$APK_PATH" >> "$verify_log"
-  printf 'APK checksum file could not be written; see the redacted job summary.\n'
+if ! mkdir -p "$(dirname "$release_apk")"; then
+  printf '[ERROR] Could not create release-assets/ for the verified APK.\n' >> "$verify_log"
+  printf 'Verified APK staging failed; see the redacted job summary.\n'
   exit 1
 fi
-if ! copy_output="$(cp "$APK_PATH" "$APK_PATH.sha256" release-assets/ 2>&1)"; then
-  printf '[ERROR] Could not stage the verified APK and checksum under release-assets/: %s\n' "$copy_output" >> "$verify_log"
+if ! copy_output="$(cp "$APK_PATH" "$release_apk" 2>&1)"; then
+  printf '[ERROR] Could not stage the verified APK as %s: %s\n' "$release_apk" "$copy_output" >> "$verify_log"
   printf 'Verified APK staging failed; see the redacted job summary.\n'
+  exit 1
+fi
+if ! printf '%s  %s\n' "$checksum" "$(basename "$release_apk")" > "$checksum_file"; then
+  printf '[ERROR] Could not write checksum file %s.\n' "$checksum_file" >> "$verify_log"
+  printf 'APK checksum file could not be written; see the redacted job summary.\n'
   exit 1
 fi
 printf '[host] sha256sum completed: %s\n' "$checksum_line" >> "$verify_log"
