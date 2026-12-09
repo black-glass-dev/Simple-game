@@ -122,6 +122,8 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("gh release create", workflow)
         self.assertIn("--prerelease", workflow)
         self.assertIn("release-assets/LanternsOfSaltwind-debug.apk", workflow)
+        self.assertIn('sha256sum --check "$(basename "$checksum_file")"', workflow)
+        self.assertIn("NR == 1 { print $1 }", workflow)
         self.assertIn("unity-editmode-test-results-and-logs", workflow)
         publisher = workflow.split("  publish-prerelease:", 1)[1]
         self.assertNotIn("secrets.UNITY_", publisher)
