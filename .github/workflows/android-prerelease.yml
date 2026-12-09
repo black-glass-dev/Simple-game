@@ -146,32 +146,11 @@ jobs:
           UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
         run: bash scripts/run-unity-android-build.sh
       - name: Verify APK signature, package, and Android API levels
+        id: verify-apk
         shell: bash
         env:
           APK_PATH: build/Android/LanternsOfSaltwind-debug.apk
-        run: |
-          set -euo pipefail
-          test -s "$APK_PATH"
-          docker run --rm \
-            --volume "$GITHUB_WORKSPACE:/workspace:ro" \
-            --env APK_PATH="$APK_PATH" \
-            --entrypoint bash \
-            unityci/editor:ubuntu-6000.3.30f1-android-4 \
-            -s <<'VERIFY_APK'
-          set -euo pipefail
-          apk="/workspace/${APK_PATH}"
-          sdk_tools="$(find /opt/unity -type f -name apksigner -print -quit)"
-          aapt="$(find /opt/unity -type f -name aapt -print -quit)"
-          test -x "$sdk_tools"
-          test -x "$aapt"
-          "$sdk_tools" verify --verbose --print-certs "$apk"
-          badging="$("$aapt" dump badging "$apk")"
-          printf '%s\n' "$badging" | grep -Fq "sdkVersion:'26'"
-          printf '%s\n' "$badging" | grep -Fq "targetSdkVersion:'36'"
-          printf '%s\n' "$badging" | grep -Fq "package: name='com.blackglass.saltwind'"
-          VERIFY_APK
-          sha256sum "$APK_PATH" | awk '{print $1}' > "$APK_PATH.sha256"
-          cp "$APK_PATH" "$APK_PATH.sha256" release-assets/
+        run: bash scripts/verify-android-apk.sh
       - name: Collect Unity and Gradle text logs for redaction
         if: always()
         run: python3 scripts/collect-android-build-logs.py "$GITHUB_WORKSPACE" artifacts/unity-build/external-build-logs "$HOME"
@@ -184,8 +163,10 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
           BUILD_RESULT: ${{ steps.unity-build.outcome }}
+          APK_VERIFY_RESULT: ${{ steps.verify-apk.outcome }}
         run: |
           printf 'Unity build command outcome: %s\n' "${BUILD_RESULT:-not-started}" > artifacts/unity-build/build-outcome.txt
+          printf 'APK verification outcome: %s\n' "${APK_VERIFY_RESULT:-not-started}" >> artifacts/unity-build/build-outcome.txt
           if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
             sudo -n chown -R "$(id -u):$(id -g)" artifacts/unity-build
           fi
