@@ -1,4 +1,4 @@
-"""Extract concise Unity Editor and Gradle failure blocks from redacted build logs."""
+"""Extract concise Unity, Gradle, and APK-verification failures from redacted logs."""
 from __future__ import annotations
 
 import re
@@ -12,6 +12,11 @@ GRADLE_HEADER = re.compile(r"(?i)^\s*FAILURE:\s+Build (?:failed|completed with a
 WHAT_WENT_WRONG = re.compile(r"(?i)^\s*\* What went wrong:")
 GRADLE_TASK = re.compile(r"(?i)(?:Execution failed for task|> Task .*(?:FAILED|failed))")
 GRADLE_HEADING = re.compile(r"^\s*\* (?:Try|Exception is|Get more help):")
+APK_VERIFY_ERROR = re.compile(
+    r"(?i)(?:^\s*\[ERROR\]|APK verification failed|apksigner verify failed|"
+    r"aapt (?:could not|dump .* failed)|Expected (?:minSdk|targetSdk|package)|"
+    r"APK is missing or empty)"
+)
 UNITY_ERROR = re.compile(
     r"(?i)(?:error CS\d+|^\s*\[ERROR\]|\b(?:UnityException|BuildFailedException|"
     r"CommandInvokationFailure|InvalidOperationException)\b|\bException:\s|"
@@ -52,6 +57,7 @@ def _block(lines: list[str], start: int, count: int, *, before: int = 0) -> list
 def failure_blocks(root: Path) -> list[str]:
     """Return actual Gradle/Unity failure blocks from already-redacted text logs."""
     gradle_blocks: list[str] = []
+    verification_blocks: list[str] = []
     unity_blocks: list[str] = []
     seen: set[str] = set()
 
@@ -82,7 +88,18 @@ def failure_blocks(root: Path) -> list[str]:
             seen.add(key)
             label = f"--- {kind} in {relative_name} ---"
             block_text = label + "\n" + content
-            (gradle_blocks if kind.startswith("Gradle") else unity_blocks).append(block_text[:MAX_BLOCK_CHARS])
+            if kind.startswith("Gradle"):
+                gradle_blocks.append(block_text[:MAX_BLOCK_CHARS])
+            elif kind.startswith("APK verification"):
+                verification_blocks.append(block_text[:MAX_BLOCK_CHARS])
+            else:
+                unity_blocks.append(block_text[:MAX_BLOCK_CHARS])
+
+        if path.name == "apk-verification.log":
+            for index, line in enumerate(lines):
+                if APK_VERIFY_ERROR.search(line):
+                    add("APK verification failure", _block(lines, index, 10, before=1))
+            continue
 
         # Capture Gradle's complete failure explanation, including the failing task
         # and the lines under '* What went wrong:', not just the generic exit code.
@@ -98,14 +115,14 @@ def failure_blocks(root: Path) -> list[str]:
             if UNITY_ERROR.search(line) and not NON_FATAL_NOISE.search(line):
                 add("Unity Editor error/exception", _block(lines, index, 5, before=2))
 
-    return gradle_blocks + unity_blocks
+    return gradle_blocks + verification_blocks + unity_blocks
 
 
 def failure_report(root: Path, max_chars: int = MAX_REPORT_CHARS) -> str:
     """Format extracted failure blocks, with a bounded fallback if no block exists."""
     blocks = failure_blocks(root)
     if not blocks:
-        return "No specific Unity Editor or Gradle failure block was found in the captured redacted logs."
+        return "No specific Unity Editor, Gradle, or APK-verification failure block was found in the captured redacted logs."
     report = "\n\n".join(blocks)
     if len(report) > max_chars:
         report = report[:max_chars].rsplit("\n", 1)[0] + "\n[Failure report clipped; full redacted logs remain in the workflow artifact.]"

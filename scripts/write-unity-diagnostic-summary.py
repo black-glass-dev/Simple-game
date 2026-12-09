@@ -42,9 +42,9 @@ def summarize(root: Path, heading: str) -> str:
         break
 
     extracted = failure_report(root, max_chars=7_000)
-    if not extracted.startswith("No specific Unity Editor or Gradle failure block"):
+    if not extracted.startswith("No specific Unity Editor, Gradle, or APK-verification failure block"):
         parts.extend([
-            "### Extracted Unity/Gradle failure block (redacted)",
+            "### Extracted Unity/Gradle/APK-verification failure block (redacted)",
             "```text",
             extracted,
             "```",

@@ -111,9 +111,13 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("needs.android-apk.result == 'success'", workflow)
         self.assertIn("needs.editmode-tests.result == 'failure'", workflow)
         self.assertIn("Unity EditMode tests failed", workflow)
-        self.assertIn("apksigner", workflow)
-        self.assertIn("targetSdkVersion:'36'", workflow)
-        self.assertIn("sdkVersion:'26'", workflow)
+        self.assertIn("run: bash scripts/verify-android-apk.sh", workflow)
+        self.assertIn("id: verify-apk", workflow)
+        self.assertIn("APK verification outcome: %s", workflow)
+        verifier = (ROOT / "scripts/verify-android-apk.sh").read_text()
+        self.assertIn("apksigner", verifier)
+        self.assertIn("targetSdkVersion:'36'", verifier)
+        self.assertIn("sdkVersion:'26'", verifier)
         self.assertIn("gh release create", workflow)
         self.assertIn("--prerelease", workflow)
         self.assertIn("release-assets/LanternsOfSaltwind-debug.apk", workflow)
@@ -134,7 +138,7 @@ class ProjectContractTests(unittest.TestCase):
             workflow.index("Collect Unity and Gradle text logs for redaction"),
             workflow.index("Record outcome and redact Unity build diagnostics"),
         )
-        self.assertIn("Extracted Unity/Gradle failure block (redacted)", (ROOT / "scripts/write-unity-diagnostic-summary.py").read_text())
+        self.assertIn("Extracted Unity/Gradle/APK-verification failure block (redacted)", (ROOT / "scripts/write-unity-diagnostic-summary.py").read_text())
         self.assertIn("What went wrong", (ROOT / "scripts/unity_build_failure_diagnostics.py").read_text())
         self.assertIn("sudo -n chown -R", workflow)
         test_runner = (ROOT / "scripts/run-unity-editmode-tests.sh").read_text()
@@ -195,6 +199,40 @@ class ProjectContractTests(unittest.TestCase):
         self.assertLess(method.index("if (!File.Exists(output))"), method.index(marker))
         self.assertLess(method.index("if (apk.Length <= 0)"), method.index(marker))
         self.assertNotIn("Build succeeded!", (ROOT / "scripts/run-unity-editmode-tests.sh").read_text())
+
+    def test_apk_verifier_captures_and_retains_exact_tool_failure(self):
+        verifier = ROOT / "scripts/verify-android-apk.sh"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            docker = fake_bin / "docker"
+            docker.write_text("#!/usr/bin/env bash\nprintf '%s\n' '[ERROR] apksigner verify failed: fixture cause'\nexit 17\n")
+            docker.chmod(0o755)
+            apk = root / "build/Android/test.apk"
+            apk.parent.mkdir(parents=True)
+            apk.write_bytes(b"non-empty APK fixture")
+            env = os.environ.copy()
+            env.update({
+                "APK_PATH": "build/Android/test.apk",
+                "GITHUB_WORKSPACE": str(root),
+                "PATH": str(fake_bin) + os.pathsep + env["PATH"],
+            })
+            result = subprocess.run(
+                ["bash", str(verifier)], cwd=root, env=env, capture_output=True, text=True
+            )
+            diagnostic = (root / "artifacts/unity-build/apk-verification.log").read_text()
+            extractor_path = ROOT / "scripts/unity_build_failure_diagnostics.py"
+            spec = importlib.util.spec_from_file_location("unity_failure_diagnostics_apk", extractor_path)
+            extractor = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(extractor)
+            report = extractor.failure_report(root / "artifacts/unity-build")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("[ERROR] apksigner verify failed: fixture cause", diagnostic)
+        self.assertIn("exited with code 17", diagnostic)
+        self.assertIn("verification failed", result.stdout)
+        self.assertIn("APK verification failure", report)
+        self.assertIn("fixture cause", report)
 
     def test_android_build_report_logs_failure_summary_steps_and_messages(self):
         build = (ROOT / "Assets/Editor/AndroidBuild.cs").read_text()
@@ -346,7 +384,7 @@ class ProjectContractTests(unittest.TestCase):
             summary = module.summarize(root, "Unity Android diagnostics")
         self.assertIn("Found: editor-log, bee-backend", summary)
         self.assertIn("Missing: services-config", summary)
-        self.assertIn("### Extracted Unity/Gradle failure block (redacted)", summary)
+        self.assertIn("### Extracted Unity/Gradle/APK-verification failure block (redacted)", summary)
         self.assertIn("Execution failed for task ':app:processDebugResources'", summary)
         self.assertLess(summary.index("* What went wrong:"), summary.index("Redacted log tail"))
 
