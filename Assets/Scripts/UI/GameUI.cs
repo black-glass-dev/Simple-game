@@ -24,6 +24,9 @@ namespace LanternsOfSaltwind.UI
         private Text coinsText;
         private Text xpText;
         private Text objectiveText;
+        private Image objectiveIcon;
+        private readonly List<Image> orderIcons = new List<Image>();
+        private readonly Sprite[] itemSprites = new Sprite[GameCatalog.MaxItemLevel + 1];
         private Text storyTitle;
         private Text storyBody;
         private Image storyPortrait;
@@ -56,6 +59,7 @@ namespace LanternsOfSaltwind.UI
         private AudioClip restoreClip;
         private int pendingPulseCell = -1;
         private int selectedCell = -1;
+        private int feedbackItemLevel;
         private float nextHudTick;
         private string feedbackMessage;
         private float feedbackUntil;
@@ -86,6 +90,7 @@ namespace LanternsOfSaltwind.UI
             {
                 nextHudTick = Time.unscaledTime + 1f;
                 RefreshEnergyDisplay();
+                RefreshFeedbackDisplay();
             }
         }
 
@@ -154,9 +159,17 @@ namespace LanternsOfSaltwind.UI
         {
             RectTransform card = AddPanel("Next objective card", root, new Vector2(0.045f, 0.825f), new Vector2(0.955f, 0.892f), Hex("FFF9EC")).rectTransform;
             AddText("Objective eyebrow", card, new Vector2(0.035f, 0.57f), new Vector2(0.965f, 0.97f), "YOUR NEXT STEP", 14, Sea, FontStyle.Bold, TextAnchor.MiddleLeft);
-            objectiveText = AddText("Objective", card, new Vector2(0.035f, 0.04f), new Vector2(0.965f, 0.64f), "", 19, Ink, FontStyle.Bold, TextAnchor.MiddleLeft);
+            objectiveText = AddText("Objective", card, new Vector2(0.035f, 0.04f), new Vector2(0.82f, 0.64f), "", 19, Ink, FontStyle.Bold, TextAnchor.MiddleLeft);
             objectiveText.resizeTextForBestFit = true;
             objectiveText.resizeTextMinSize = 15;
+            RectTransform iconPlate = AddPanel("Objective item icon plate", card, new Vector2(0.85f, 0.10f), new Vector2(0.97f, 0.90f), Hex("F3E7CC")).rectTransform;
+            RectTransform iconRect = CreateRect("Objective item illustration", iconPlate, new Vector2(0.06f, 0.06f), new Vector2(0.94f, 0.94f), Color.white);
+            objectiveIcon = iconRect.GetComponent<Image>();
+            objectiveIcon.sprite = itemSprites[1];
+            objectiveIcon.type = Image.Type.Simple;
+            objectiveIcon.preserveAspect = true;
+            objectiveIcon.raycastTarget = false;
+            objectiveIcon.gameObject.SetActive(false);
         }
 
         private void BuildStoryCard()
@@ -194,7 +207,14 @@ namespace LanternsOfSaltwind.UI
                 orderCards.Add(card.gameObject);
                 AddText("Customer initial", card, new Vector2(0.035f, 0.54f), new Vector2(0.27f, 0.91f), "", 19, Sea, FontStyle.Bold, TextAnchor.MiddleCenter);
                 AddText("Customer", card, new Vector2(0.28f, 0.55f), new Vector2(0.97f, 0.91f), "", 13, Ink, FontStyle.Bold, TextAnchor.MiddleLeft);
-                AddText("Request", card, new Vector2(0.035f, 0.08f), new Vector2(0.97f, 0.59f), "", 14, Muted, FontStyle.Normal, TextAnchor.MiddleLeft);
+                RectTransform itemPlate = AddPanel("Requested item icon plate", card, new Vector2(0.04f, 0.04f), new Vector2(0.31f, 0.53f), Hex("F1E5C8")).rectTransform;
+                RectTransform iconRect = CreateRect("Requested item illustration", itemPlate, new Vector2(0.06f, 0.06f), new Vector2(0.94f, 0.94f), Color.white);
+                Image orderIcon = iconRect.GetComponent<Image>();
+                orderIcon.type = Image.Type.Simple;
+                orderIcon.preserveAspect = true;
+                orderIcon.raycastTarget = false;
+                orderIcons.Add(orderIcon);
+                AddText("Order reward", card, new Vector2(0.35f, 0.04f), new Vector2(0.97f, 0.53f), "", 13, Muted, FontStyle.Bold, TextAnchor.MiddleLeft);
             }
         }
 
@@ -225,10 +245,28 @@ namespace LanternsOfSaltwind.UI
         {
             RectTransform footer = AddPanel("Kettle and recovery", root, new Vector2(0.045f, 0.045f), new Vector2(0.955f, 0.205f), Hex("FFF8E9")).rectTransform;
             kettleButton = AddButton("Kettle generator", footer, new Vector2(0.025f, 0.44f), new Vector2(0.36f, 0.93f), Sea, "BREW  /  1", 21, () => session.Generate());
-            AddText("Kettle label", footer, new Vector2(0.025f, 0.10f), new Vector2(0.36f, 0.45f), "DUNELEAF KETTLE", 13, Muted, FontStyle.Bold, TextAnchor.MiddleCenter);
+            Text kettleButtonLabel = kettleButton.GetComponentInChildren<Text>();
+            RectTransform kettleButtonLabelRect = kettleButtonLabel.rectTransform;
+            kettleButtonLabelRect.anchorMin = new Vector2(0.25f, 0f);
+            kettleButtonLabelRect.anchorMax = Vector2.one;
+            kettleButtonLabelRect.offsetMin = Vector2.zero;
+            kettleButtonLabelRect.offsetMax = Vector2.zero;
+            RectTransform kettleIconRect = CreateRect("Duneleaf brew illustration", kettleButton.transform, new Vector2(0.03f, 0.08f), new Vector2(0.25f, 0.92f), Color.white);
+            Image kettleIcon = kettleIconRect.GetComponent<Image>();
+            kettleIcon.sprite = itemSprites[1];
+            kettleIcon.type = Image.Type.Simple;
+            kettleIcon.preserveAspect = true;
+            kettleIcon.raycastTarget = false;
+            AddText("Kettle label", footer, new Vector2(0.025f, 0.10f), new Vector2(0.36f, 0.45f), "KETTLE", 13, Muted, FontStyle.Bold, TextAnchor.MiddleCenter);
             clearButton = AddButton("Clear small item", footer, new Vector2(0.39f, 0.48f), new Vector2(0.60f, 0.88f), Hex("E6D5B9"), "CLEAR 1", 15, () => session.ClearOneSmallItem());
             AddText("Clear label", footer, new Vector2(0.39f, 0.13f), new Vector2(0.60f, 0.50f), "FREE SPACE", 12, Muted, FontStyle.Bold, TextAnchor.MiddleCenter);
-            statusText = AddText("Feedback and energy", footer, new Vector2(0.63f, 0.52f), new Vector2(0.98f, 0.94f), "", 14, Ink, FontStyle.Bold, TextAnchor.MiddleLeft);
+            RectTransform feedbackIconRect = CreateRect("Feedback item illustration", footer, new Vector2(0.63f, 0.55f), new Vector2(0.72f, 0.93f), Color.white);
+            feedbackIcon = feedbackIconRect.GetComponent<Image>();
+            feedbackIcon.type = Image.Type.Simple;
+            feedbackIcon.preserveAspect = true;
+            feedbackIcon.raycastTarget = false;
+            feedbackIcon.gameObject.SetActive(false);
+            statusText = AddText("Feedback and energy", footer, new Vector2(0.72f, 0.52f), new Vector2(0.98f, 0.94f), "", 14, Ink, FontStyle.Bold, TextAnchor.MiddleLeft);
             statusText.resizeTextForBestFit = true;
             statusText.resizeTextMinSize = 12;
             energyText = AddText("Energy countdown", footer, new Vector2(0.63f, 0.22f), new Vector2(0.98f, 0.52f), "", 12, Muted, FontStyle.Bold, TextAnchor.MiddleLeft);
@@ -264,8 +302,8 @@ namespace LanternsOfSaltwind.UI
             GameSaveData data = session.Data;
             coinsText.text = "SHELLS " + data.coins;
             xpText.text = "LV " + (1 + data.experience / 25) + "  /  " + data.experience + " XP";
-            objectiveText.text = session.ObjectiveText();
-            statusText.text = Time.unscaledTime < feedbackUntil && !string.IsNullOrEmpty(feedbackMessage) ? feedbackMessage : session.StatusText();
+            RefreshObjective(data);
+            RefreshFeedbackDisplay();
             RefreshEnergyDisplay();
             RefreshStory(data);
             RefreshOrders(data);
@@ -278,6 +316,31 @@ namespace LanternsOfSaltwind.UI
                 pendingPulseCell = -1;
                 StartCoroutine(PulseCell(cell));
             }
+        }
+
+        private void RefreshFeedbackDisplay()
+        {
+            if (session == null || statusText == null) return;
+            bool activeFeedback = Time.unscaledTime < feedbackUntil && !string.IsNullOrEmpty(feedbackMessage);
+            statusText.text = activeFeedback ? feedbackMessage : session.StatusText();
+            bool showItem = activeFeedback && feedbackItemLevel > 0 && feedbackItemLevel < itemSprites.Length &&
+                            itemSprites[feedbackItemLevel] != null;
+            if (feedbackIcon != null)
+            {
+                feedbackIcon.gameObject.SetActive(showItem);
+                if (showItem) feedbackIcon.sprite = itemSprites[feedbackItemLevel];
+            }
+        }
+
+        private void RefreshObjective(GameSaveData data)
+        {
+            objectiveText.text = session.ObjectiveText();
+            int level = !data.tutorialMergeDone ? 1 :
+                (!data.completedOrders[0] ? 2 :
+                (!data.completedOrders[1] ? 1 :
+                (string.IsNullOrEmpty(data.restorationChoice) ? 0 : (!data.completedOrders[2] ? 4 : 0))));
+            objectiveIcon.gameObject.SetActive(level > 0 && itemSprites[level] != null);
+            if (level > 0) objectiveIcon.sprite = itemSprites[level];
         }
 
         private void RefreshEnergyDisplay()
@@ -338,7 +401,9 @@ namespace LanternsOfSaltwind.UI
                 Text[] labels = card.GetComponentsInChildren<Text>(true);
                 labels[0].text = order.Initial;
                 labels[1].text = data.completedOrders[i] ? "SAILED" : order.Customer;
-                labels[2].text = data.completedOrders[i] ? "Delivered" : order.Request + "  /  +" + order.Coins + " shells";
+                labels[2].text = data.completedOrders[i] ? "DELIVERED" : "+" + order.Coins + " SHELLS\n+" + order.Experience + " XP";
+                orderIcons[i].sprite = itemSprites[order.ItemLevel];
+                orderIcons[i].color = data.completedOrders[i] ? Hex("CAD7C9") : Color.white;
                 bool matching = selectedLevel == order.ItemLevel && !data.completedOrders[i];
                 card.GetComponent<Image>().color = data.completedOrders[i] ? Hex("D8E6D9") :
                     (matching ? Hex("D9E9C9") : Cream);
@@ -374,8 +439,12 @@ namespace LanternsOfSaltwind.UI
                 tokenImage.raycastTarget = true;
                 BoardItemDragHandler drag = token.gameObject.AddComponent<BoardItemDragHandler>();
                 drag.Initialize(this, item.cell, item.level);
-                AddText("Item mark", token, new Vector2(0.05f, 0.17f), new Vector2(0.95f, 0.83f), GameCatalog.ItemMarks[item.level], 17 + item.level, Ink, FontStyle.Bold, TextAnchor.MiddleCenter);
-                AddText("Item level", token, new Vector2(0.67f, 0.68f), new Vector2(0.96f, 0.98f), "" + item.level, 12, Ink, FontStyle.Bold, TextAnchor.MiddleCenter);
+                RectTransform illustrationRect = CreateRect("Item illustration", token, new Vector2(0.12f, 0.06f), new Vector2(0.88f, 0.94f), Color.white);
+                Image illustration = illustrationRect.GetComponent<Image>();
+                illustration.sprite = itemSprites[item.level];
+                illustration.type = Image.Type.Simple;
+                illustration.preserveAspect = true;
+                illustration.raycastTarget = false;
             }
         }
 
@@ -414,6 +483,7 @@ namespace LanternsOfSaltwind.UI
             if (selectedCell == cell)
             {
                 selectedCell = -1;
+                feedbackItemLevel = 0;
                 ShowTapFeedback("Selection cleared. Tap any sprig to choose it.");
                 return;
             }
@@ -424,6 +494,7 @@ namespace LanternsOfSaltwind.UI
             }
 
             selectedCell = cell;
+            feedbackItemLevel = ItemLevelAt(cell);
             ShowTapFeedback("Selected. Tap a matching item, an open tile, or an order.");
         }
 
@@ -434,6 +505,7 @@ namespace LanternsOfSaltwind.UI
                 DropOnCell(selectedCell, cell);
                 return;
             }
+            feedbackItemLevel = 0;
             ShowTapFeedback("Tap an item first, then tap an open tile to move it.");
         }
 
@@ -444,6 +516,7 @@ namespace LanternsOfSaltwind.UI
                 DropOnOrder(selectedCell, orderIndex);
                 return;
             }
+            feedbackItemLevel = 0;
             ShowTapFeedback("Select a board item, then tap its matching harbor order.");
         }
 
@@ -454,14 +527,22 @@ namespace LanternsOfSaltwind.UI
             Refresh();
         }
 
+        private int ItemLevelAt(int cell)
+        {
+            int index = MergeRules.FindItemAt(session.Data, cell);
+            return index >= 0 ? session.Data.items[index].level : 0;
+        }
+
         public void DropOnCell(int fromCell, int toCell)
         {
+            feedbackItemLevel = ItemLevelAt(fromCell);
             selectedCell = -1;
             session.MoveOrMerge(fromCell, toCell);
         }
 
         public void DropOnOrder(int fromCell, int orderIndex)
         {
+            feedbackItemLevel = ItemLevelAt(fromCell);
             selectedCell = -1;
             session.Deliver(fromCell, orderIndex);
         }
@@ -474,7 +555,12 @@ namespace LanternsOfSaltwind.UI
             dragVisual.sizeDelta = new Vector2(104, 104);
             dragVisual.position = eventData.position;
             dragVisual.GetComponent<Image>().raycastTarget = false;
-            AddText("Drag label", dragVisual, Vector2.zero, Vector2.one, GameCatalog.ItemMarks[level], 18, Ink, FontStyle.Bold, TextAnchor.MiddleCenter).raycastTarget = false;
+            RectTransform iconRect = CreateRect("Dragged item illustration", dragVisual, new Vector2(0.08f, 0.08f), new Vector2(0.92f, 0.92f), Color.white);
+            Image icon = iconRect.GetComponent<Image>();
+            icon.sprite = itemSprites[level];
+            icon.type = Image.Type.Simple;
+            icon.preserveAspect = true;
+            icon.raycastTarget = false;
             ghost = dragVisual.gameObject;
         }
 
@@ -486,13 +572,27 @@ namespace LanternsOfSaltwind.UI
         private void OnMerged(int cell)
         {
             pendingPulseCell = cell;
+            feedbackItemLevel = ItemLevelAt(cell);
+        }
+
+        private static int FindItemLevelInMessage(string message)
+        {
+            for (int level = 1; level <= GameCatalog.MaxItemLevel; level++)
+                if (message.IndexOf(GameCatalog.ItemNames[level], StringComparison.OrdinalIgnoreCase) >= 0)
+                    return level;
+            return 0;
         }
 
         private void OnFeedback(string message)
         {
+            int namedItemLevel = FindItemLevelInMessage(message);
+            bool itemDeliveryFeedback = message.IndexOf("delighted", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                        message.IndexOf("requested item yet", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (namedItemLevel > 0) feedbackItemLevel = namedItemLevel;
+            else if (!itemDeliveryFeedback) feedbackItemLevel = 0;
             feedbackMessage = message;
             feedbackUntil = Time.unscaledTime + 2.6f;
-            if (statusText != null) statusText.text = message;
+            RefreshFeedbackDisplay();
             if (message.StartsWith("Lovely!", System.StringComparison.Ordinal))
             {
                 if (portraitIdle != null) portraitIdle.React();
@@ -563,6 +663,13 @@ namespace LanternsOfSaltwind.UI
         {
             roundSprite = MakeRoundedSprite(48, 9);
             circleSprite = MakeRoundedSprite(48, 24);
+            itemSprites[1] = Resources.Load<Sprite>("Items/Duneleaf");
+            itemSprites[2] = Resources.Load<Sprite>("Items/TeaSprig");
+            itemSprites[3] = Resources.Load<Sprite>("Items/TeaTin");
+            itemSprites[4] = Resources.Load<Sprite>("Items/WarmCup");
+            for (int level = 1; level <= GameCatalog.MaxItemLevel; level++)
+                if (itemSprites[level] == null)
+                    Debug.LogError("Missing original item illustration for level " + level + ". Check Assets/Resources/Items.");
         }
 
         private Sprite MakeRoundedSprite(int size, int radius)
