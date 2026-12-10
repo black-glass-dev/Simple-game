@@ -4,7 +4,7 @@ using UnityEngine.EventSystems;
 
 namespace LanternsOfSaltwind.UI
 {
-    public sealed class BoardCellDropTarget : MonoBehaviour, IDropHandler
+    public sealed class BoardCellDropTarget : MonoBehaviour, IDropHandler, IPointerClickHandler
     {
         private GameUI ui;
         private int cell;
@@ -13,6 +13,12 @@ namespace LanternsOfSaltwind.UI
         {
             ui = gameUI;
             cell = boardCell;
+        }
+
+        public void OnPointerClick(PointerEventData eventData)
+        {
+            if (ui != null && eventData.button == PointerEventData.InputButton.Left)
+                ui.TapEmptyCell(cell);
         }
 
         public void OnDrop(PointerEventData eventData)

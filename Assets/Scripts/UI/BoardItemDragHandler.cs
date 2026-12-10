@@ -4,7 +4,7 @@ using LanternsOfSaltwind.Gameplay;
 
 namespace LanternsOfSaltwind.UI
 {
-    public sealed class BoardItemDragHandler : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
+    public sealed class BoardItemDragHandler : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerClickHandler
     {
         private GameUI ui;
         private int cell;
@@ -33,6 +33,12 @@ namespace LanternsOfSaltwind.UI
         public void OnDrag(PointerEventData eventData)
         {
             if (ui != null) ui.MoveGhost(ghost, eventData);
+        }
+
+        public void OnPointerClick(PointerEventData eventData)
+        {
+            if (ui != null && eventData.button == PointerEventData.InputButton.Left)
+                ui.TapBoardItem(cell);
         }
 
         public void OnEndDrag(PointerEventData eventData)
