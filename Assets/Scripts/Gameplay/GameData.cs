@@ -36,16 +36,14 @@ namespace LanternsOfSaltwind.Gameplay
     {
         public readonly string Customer;
         public readonly string Initial;
-        public readonly string Request;
         public readonly int ItemLevel;
         public readonly int Coins;
         public readonly int Experience;
 
-        public OrderDefinition(string customer, string initial, string request, int itemLevel, int coins, int experience)
+        public OrderDefinition(string customer, string initial, int itemLevel, int coins, int experience)
         {
             Customer = customer;
             Initial = initial;
-            Request = request;
             ItemLevel = itemLevel;
             Coins = coins;
             Experience = experience;
@@ -63,7 +61,6 @@ namespace LanternsOfSaltwind.Gameplay
         public const int RestorationCost = 8;
 
         public static readonly string[] ItemNames = { "", "Duneleaf", "Tea sprig", "Tea tin", "Warm cup" };
-        public static readonly string[] ItemMarks = { "", "LEAF", "SPRIG", "TIN", "CUP" };
         public static readonly string[] Story =
         {
             "Mara: Saltwater reached every shelf. Help me bring the Lantern Room back to life?",
@@ -74,9 +71,9 @@ namespace LanternsOfSaltwind.Gameplay
 
         public static readonly OrderDefinition[] Orders =
         {
-            new OrderDefinition("Neri", "N", "A tea sprig", 2, 6, 6),
-            new OrderDefinition("Pella", "P", "A fresh duneleaf", 1, 5, 5),
-            new OrderDefinition("Neri", "N", "A warm cup", 4, 9, 9)
+            new OrderDefinition("Neri", "N", 2, 6, 6),
+            new OrderDefinition("Pella", "P", 1, 5, 5),
+            new OrderDefinition("Neri", "N", 4, 9, 9)
         };
     }
 }

@@ -469,7 +469,8 @@ class ProjectContractTests(unittest.TestCase):
         self.assertIn("ui.TapEmptyCell(cell)", cell_input)
         self.assertIn("ui.TapOrder(orderIndex)", order_input)
         self.assertIn("NOW TAP A MATCH, OPEN TILE, OR ORDER", game_ui)
-        self.assertIn("tap two matching Duneleaf sprigs", game_session)
+        self.assertIn("merge the two matching pictures", game_session)
+        self.assertIn("Deliver the matching picture to Neri", game_session)
         self.assertIn("Energy meter fill", game_ui)
         self.assertIn("+1 IN ", game_ui)
         self.assertIn("SaveService.RegenerateEnergy(data)", game_ui)
@@ -497,6 +498,35 @@ class ProjectContractTests(unittest.TestCase):
             self.assertIsNotNone(match, f"Invalid Unity GUID in {meta}")
             guids.append(match.group(1))
         self.assertEqual(len(guids), len(set(guids)), "Unity asset GUIDs must be unique")
+
+    def test_original_item_illustrations_are_used_in_all_item_hud_surfaces(self):
+        ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()
+        catalog = (ROOT / "Assets/Scripts/Gameplay/GameData.cs").read_text()
+        expected = {
+            1: "Duneleaf",
+            2: "TeaSprig",
+            3: "TeaTin",
+            4: "WarmCup",
+        }
+        for level, name in expected.items():
+            sprite = ROOT / "Assets/Resources/Items" / f"{name}.png"
+            meta = Path(str(sprite) + ".meta").read_text()
+            self.assertTrue(sprite.is_file(), f"Missing item sprite: {name}")
+            self.assertGreater(sprite.stat().st_size, 1000)
+            self.assertIn("textureType: 8", meta)
+            self.assertIn("alphaIsTransparency: 1", meta)
+            self.assertIn(f'itemSprites[{level}] = Resources.Load<Sprite>("Items/{name}")', ui)
+        for surface in (
+            "Objective item illustration",
+            "Requested item illustration",
+            "Item illustration",
+            "Dragged item illustration",
+            "Duneleaf brew illustration",
+            "Feedback item illustration",
+        ):
+            self.assertIn(surface, ui)
+        self.assertNotIn("ItemMarks", catalog + ui)
+        self.assertNotIn("order.Request", ui)
 
     def test_storybook_harbor_art_is_imported_as_a_small_compressed_sprite(self):
         ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()
