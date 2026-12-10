@@ -159,7 +159,7 @@ namespace LanternsOfSaltwind.Gameplay
 
         public string ObjectiveText()
         {
-            if (!Data.tutorialMergeDone) return "First: drag the two matching Duneleaf sprigs together.";
+            if (!Data.tutorialMergeDone) return "First: tap two matching Duneleaf sprigs, or drag one onto the other.";
             if (!Data.completedOrders[0]) return "Next: deliver your Tea sprig to Neri.";
             if (!Data.completedOrders[1]) return "Next: tap the kettle, then deliver a fresh Duneleaf to Pella.";
             if (string.IsNullOrEmpty(Data.restorationChoice)) return "Choose a paint color and restore the Lantern Room.";

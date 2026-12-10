@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using LanternsOfSaltwind.Gameplay;
@@ -34,6 +35,8 @@ namespace LanternsOfSaltwind.UI
         private PortraitIdle portraitIdle;
         private Text statusText;
         private Text energyText;
+        private Image energyFill;
+        private Text boardHintText;
         private Text restorationText;
         private Button storyButton;
         private Button kettleButton;
@@ -52,6 +55,8 @@ namespace LanternsOfSaltwind.UI
         private AudioClip orderClip;
         private AudioClip restoreClip;
         private int pendingPulseCell = -1;
+        private int selectedCell = -1;
+        private float nextHudTick;
         private string feedbackMessage;
         private float feedbackUntil;
         private Coroutine refreshRoutine;
@@ -75,6 +80,12 @@ namespace LanternsOfSaltwind.UI
             {
                 if (pauseOverlay != null) ClosePause();
                 else ShowPause();
+            }
+
+            if (session != null && Time.unscaledTime >= nextHudTick)
+            {
+                nextHudTick = Time.unscaledTime + 1f;
+                RefreshEnergyDisplay();
             }
         }
 
@@ -189,6 +200,7 @@ namespace LanternsOfSaltwind.UI
 
         private void BuildBoard()
         {
+            boardHintText = AddText("Board gesture hint", root, new Vector2(0.055f, 0.565f), new Vector2(0.945f, 0.588f), "DRAG TO MOVE  /  TAP TO SELECT", 12, Ink, FontStyle.Bold, TextAnchor.MiddleLeft);
             boardSurface = AddPanel("Merge board", root, new Vector2(0.045f, 0.225f), new Vector2(0.955f, 0.565f), Hex("B8D2C3"));
             boardRoot = CreateRect("Board tiles", boardSurface.rectTransform, new Vector2(0.018f, 0.025f), new Vector2(0.982f, 0.975f), Color.clear);
             for (int row = 0; row < GameCatalog.BoardHeight; row++)
@@ -219,7 +231,15 @@ namespace LanternsOfSaltwind.UI
             statusText = AddText("Feedback and energy", footer, new Vector2(0.63f, 0.52f), new Vector2(0.98f, 0.94f), "", 14, Ink, FontStyle.Bold, TextAnchor.MiddleLeft);
             statusText.resizeTextForBestFit = true;
             statusText.resizeTextMinSize = 12;
-            energyText = AddText("Energy line", footer, new Vector2(0.63f, 0.08f), new Vector2(0.98f, 0.53f), "", 13, Muted, FontStyle.Normal, TextAnchor.MiddleLeft);
+            energyText = AddText("Energy countdown", footer, new Vector2(0.63f, 0.22f), new Vector2(0.98f, 0.52f), "", 12, Muted, FontStyle.Bold, TextAnchor.MiddleLeft);
+            RectTransform energyTrack = AddPanel("Energy meter track", footer, new Vector2(0.63f, 0.08f), new Vector2(0.98f, 0.18f), Hex("D7E5D9")).rectTransform;
+            RectTransform energyFillRect = CreateRect("Energy meter fill", energyTrack, Vector2.zero, Vector2.one, Amber);
+            energyFill = energyFillRect.GetComponent<Image>();
+            energyFill.type = Image.Type.Filled;
+            energyFill.fillMethod = Image.FillMethod.Horizontal;
+            energyFill.fillOrigin = (int)Image.OriginHorizontal.Left;
+            energyFill.fillAmount = 1f;
+            energyFill.raycastTarget = false;
             restorationText = AddText("Restoration task", root, new Vector2(0.07f, 0.012f), new Vector2(0.93f, 0.042f), "", 13, Ink, FontStyle.Bold, TextAnchor.MiddleCenter);
 
             restoreChoiceGroup = new GameObject("Restoration choices", typeof(RectTransform));
@@ -246,7 +266,7 @@ namespace LanternsOfSaltwind.UI
             xpText.text = "LV " + (1 + data.experience / 25) + "  /  " + data.experience + " XP";
             objectiveText.text = session.ObjectiveText();
             statusText.text = Time.unscaledTime < feedbackUntil && !string.IsNullOrEmpty(feedbackMessage) ? feedbackMessage : session.StatusText();
-            energyText.text = data.energy < GameCatalog.MaxEnergy ? "Energy: " + data.energy + "/12  /  tap to brew" : "Energy: " + data.energy + "/12  /  ready";
+            RefreshEnergyDisplay();
             RefreshStory(data);
             RefreshOrders(data);
             RefreshBoard(data);
@@ -258,6 +278,33 @@ namespace LanternsOfSaltwind.UI
                 pendingPulseCell = -1;
                 StartCoroutine(PulseCell(cell));
             }
+        }
+
+        private void RefreshEnergyDisplay()
+        {
+            if (session == null || energyText == null) return;
+            GameSaveData data = session.Data;
+            int previousEnergy = data.energy;
+            SaveService.RegenerateEnergy(data);
+            if (data.energy > previousEnergy)
+            {
+                session.RefreshAfterResume();
+                return;
+            }
+
+            if (energyFill != null)
+                energyFill.fillAmount = Mathf.Clamp01((float)data.energy / GameCatalog.MaxEnergy);
+            if (data.energy >= GameCatalog.MaxEnergy)
+            {
+                energyText.text = "KETTLE FULL  /  " + data.energy + " OF " + GameCatalog.MaxEnergy;
+                return;
+            }
+
+            long intervalTicks = TimeSpan.FromSeconds(GameCatalog.EnergyRegenSeconds).Ticks;
+            long elapsedTicks = Math.Max(0L, DateTime.UtcNow.Ticks - data.energyTimestampUtcTicks);
+            int remainingSeconds = Mathf.CeilToInt((float)(intervalTicks - elapsedTicks % intervalTicks) / TimeSpan.TicksPerSecond);
+            string countdown = string.Format("{0}:{1:00}", remainingSeconds / 60, remainingSeconds % 60);
+            energyText.text = "ENERGY  " + data.energy + "/" + GameCatalog.MaxEnergy + "  /  +1 IN " + countdown;
         }
 
         private void RefreshStory(GameSaveData data)
@@ -278,6 +325,9 @@ namespace LanternsOfSaltwind.UI
 
         private void RefreshOrders(GameSaveData data)
         {
+            int selectedLevel = -1;
+            int selectedIndex = MergeRules.FindItemAt(data, selectedCell);
+            if (selectedIndex >= 0) selectedLevel = data.items[selectedIndex].level;
             for (int i = 0; i < orderCards.Count; i++)
             {
                 bool visible = session.IsOrderVisible(i);
@@ -289,7 +339,9 @@ namespace LanternsOfSaltwind.UI
                 labels[0].text = order.Initial;
                 labels[1].text = data.completedOrders[i] ? "SAILED" : order.Customer;
                 labels[2].text = data.completedOrders[i] ? "Delivered" : order.Request + "  /  +" + order.Coins + " shells";
-                card.GetComponent<Image>().color = data.completedOrders[i] ? Hex("D8E6D9") : Cream;
+                bool matching = selectedLevel == order.ItemLevel && !data.completedOrders[i];
+                card.GetComponent<Image>().color = data.completedOrders[i] ? Hex("D8E6D9") :
+                    (matching ? Hex("D9E9C9") : Cream);
             }
         }
 
@@ -302,6 +354,16 @@ namespace LanternsOfSaltwind.UI
             }
             boardSurface.color = string.IsNullOrEmpty(data.restorationChoice) ? Hex("B8D2C3") :
                 (data.restorationChoice == "Coral" ? Hex("E9B79C") : Hex("9CCFC1"));
+            if (boardHintText != null)
+                boardHintText.text = selectedCell >= 0 ? "NOW TAP A MATCH, OPEN TILE, OR ORDER" : "DRAG TO MOVE  /  TAP TO SELECT";
+            for (int cell = 0; cell < boardCells.Count; cell++)
+            {
+                Image tileImage = boardCells[cell].GetComponent<Image>();
+                Color baseColor = ((cell / GameCatalog.BoardWidth) + (cell % GameCatalog.BoardWidth)) % 2 == 0 ? Hex("DAE6D9") : Hex("D1E0D3");
+                bool occupied = MergeRules.FindItemAt(data, cell) >= 0;
+                tileImage.color = cell == selectedCell ? Hex("F5D58C") :
+                    (selectedCell >= 0 && !occupied ? Hex("C4DDC1") : baseColor);
+            }
             for (int i = 0; i < data.items.Count; i++)
             {
                 BoardItem item = data.items[i];
@@ -347,13 +409,60 @@ namespace LanternsOfSaltwind.UI
             Refresh();
         }
 
+        public void TapBoardItem(int cell)
+        {
+            if (selectedCell == cell)
+            {
+                selectedCell = -1;
+                ShowTapFeedback("Selection cleared. Tap any sprig to choose it.");
+                return;
+            }
+            if (selectedCell >= 0)
+            {
+                DropOnCell(selectedCell, cell);
+                return;
+            }
+
+            selectedCell = cell;
+            ShowTapFeedback("Selected. Tap a matching item, an open tile, or an order.");
+        }
+
+        public void TapEmptyCell(int cell)
+        {
+            if (selectedCell >= 0)
+            {
+                DropOnCell(selectedCell, cell);
+                return;
+            }
+            ShowTapFeedback("Tap an item first, then tap an open tile to move it.");
+        }
+
+        public void TapOrder(int orderIndex)
+        {
+            if (selectedCell >= 0)
+            {
+                DropOnOrder(selectedCell, orderIndex);
+                return;
+            }
+            ShowTapFeedback("Select a board item, then tap its matching harbor order.");
+        }
+
+        private void ShowTapFeedback(string message)
+        {
+            feedbackMessage = message;
+            feedbackUntil = Time.unscaledTime + 3f;
+            Refresh();
+        }
+
         public void DropOnCell(int fromCell, int toCell)
         {
+            selectedCell = -1;
             session.MoveOrMerge(fromCell, toCell);
         }
 
         public void DropOnOrder(int fromCell, int orderIndex)
         {
+            selectedCell = -1;
             session.Deliver(fromCell, orderIndex);
         }
 

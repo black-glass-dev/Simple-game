@@ -458,6 +458,22 @@ class ProjectContractTests(unittest.TestCase):
             note = destination / "container-paths/services-config.presence.txt"
             self.assertIn("Contents intentionally withheld", note.read_text())
 
+    def test_mobile_board_supports_tap_controls_and_visible_energy_progress(self):
+        game_ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()
+        game_session = (ROOT / "Assets/Scripts/Gameplay/GameSession.cs").read_text()
+        item_input = (ROOT / "Assets/Scripts/UI/BoardItemDragHandler.cs").read_text()
+        cell_input = (ROOT / "Assets/Scripts/UI/BoardCellDropTarget.cs").read_text()
+        order_input = (ROOT / "Assets/Scripts/UI/OrderDropTarget.cs").read_text()
+        self.assertIn("IPointerClickHandler", item_input)
+        self.assertIn("ui.TapBoardItem(cell)", item_input)
+        self.assertIn("ui.TapEmptyCell(cell)", cell_input)
+        self.assertIn("ui.TapOrder(orderIndex)", order_input)
+        self.assertIn("NOW TAP A MATCH, OPEN TILE, OR ORDER", game_ui)
+        self.assertIn("tap two matching Duneleaf sprigs", game_session)
+        self.assertIn("Energy meter fill", game_ui)
+        self.assertIn("+1 IN ", game_ui)
+        self.assertIn("SaveService.RegenerateEnergy(data)", game_ui)
+
     def test_story_portrait_has_original_faces_and_lightweight_idle_motion(self):
         ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()
         idle = (ROOT / "Assets/Scripts/UI/PortraitIdle.cs").read_text()
