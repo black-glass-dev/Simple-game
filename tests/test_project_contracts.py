@@ -527,6 +527,7 @@ class ProjectContractTests(unittest.TestCase):
             self.assertIn(surface, ui)
         self.assertNotIn("ItemMarks", catalog + ui)
         self.assertNotIn("order.Request", ui)
+        self.assertIn("private Image feedbackIcon;", ui)
 
     def test_storybook_harbor_art_is_imported_as_a_small_compressed_sprite(self):
         ui = (ROOT / "Assets/Scripts/UI/GameUI.cs").read_text()

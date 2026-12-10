@@ -25,6 +25,7 @@ namespace LanternsOfSaltwind.UI
         private Text xpText;
         private Text objectiveText;
         private Image objectiveIcon;
+        private Image feedbackIcon;
         private readonly List<Image> orderIcons = new List<Image>();
         private readonly Sprite[] itemSprites = new Sprite[GameCatalog.MaxItemLevel + 1];
         private Text storyTitle;
